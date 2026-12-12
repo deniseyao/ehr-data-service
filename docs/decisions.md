@@ -295,3 +295,59 @@ above. Fixes applied:
 - recordedDate always equals onsetDateTime (Synthea simplification).
 - Every condition is confirmed and coded with exactly one SNOMED CT
   code.
+
+## Comment table
+
+- Date: 13/12/2026
+- Not from FHIR: designed from the brief ("append-only; who, which
+  role, when, and what they refer to").
+- Primary key: auto-increment. The brief only requires a
+  server-generated id; comments all come from the API (no FHIR id
+  format to match, unlike API-registered patients, which use UUIDs
+  to match ingested patient ids), and auto-increment keeps them
+  naturally ordered.
+- Traceability columns: author, author_role, comment_datetime.
+  Domain-specific names ("author" of a note) are used rather than
+  the generic creator columns of patient. They are NOT NULL, since
+  every comment is written through the API.
+- comment_datetime is set by the server in UTC, never by the client,
+  so it cannot be faked.
+- What a comment refers to: the patient (always), plus optionally one
+  specific encounter, observation or condition, through nullable
+  foreign keys. The database rejects references to items that do not
+  exist; the API checks that they belong to the same patient and
+  that at most one is filled.
+- Corrections: append-only means a mistaken comment cannot be edited
+  or deleted. A correction is a new comment with corrects_comment_id
+  pointing to the original, so both stay visible and linked.
+  Corrections can chain.
+- Append-only is enforced at two levels: the API has no update or
+  delete route for comments, and the database user used by the API
+  will only have SELECT and INSERT rights on this table.
+- COMMENT is a non-reserved MySQL keyword, so the table name works
+  without backticks (unlike CONDITION).
+
+## Database checks (two levels of protection)
+
+- Fixed value lists are enforced by CHECK constraints in the database
+  as well as by the API: patient.source, patient.creator_role,
+  observation.value_type, comment.author_role. Even a bug in the code
+  cannot store an invalid value.
+- Same "two levels" logic as append-only.
+
+## Limitations (comments)
+
+- The author cannot be verified: authentication is out of scope, so
+  the API takes the caller's identity and role from the request.
+  In a real hospital, author would come from a verified login.
+
+## Consequences for later steps
+
+- Pipeline: comments have foreign keys to ingested rows, so MySQL
+  refuses to delete those rows once comments exist (good for the
+  legal record). Re-running ingestion must therefore skip existing
+  rows, never delete and reload the ingested tables.
+- Phase 2: comment content is free text and may contain identifying
+  details (names, addresses, family information). It cannot be
+  reliably anonymized, so the analyst's extract excludes comment
+  content (counts at most).
