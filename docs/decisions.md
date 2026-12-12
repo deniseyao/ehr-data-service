@@ -389,3 +389,19 @@ above. Fixes applied:
 - Phase 2: exclude comment content, sensitive observation values and
   identifying patient fields (name, street, phone, MRN).
 - Optional extension: practitioner and organization tables.
+
+## Schema draft review (13/12/2026)
+
+- CHECK scope: CHECK constraints only cover value lists defined by
+  the project (source, creator_role, value_type, author_role).
+  FHIR-coded values (gender, statuses) are stored as received and
+  validated by the pipeline, which logs unexpected values. A CHECK
+  on them would make MySQL silently refuse rows from a feed.
+- class_system made nullable: FHIR requires the encounter's class but
+  not the system inside it, and the brief's code + system requirement
+  applies to clinical facts, which a visit category is not.
+  class_code stays NOT NULL (a class without a code means nothing).
+- category_display widened to VARCHAR(512), like every other
+  \_display column.
+- A conventions section was added at the top of schema_draft.md,
+  gathering the rules that apply to every table.

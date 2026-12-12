@@ -1,5 +1,15 @@
 # Schema draft
 
+## Conventions (all tables)
+
+- Character set: utf8mb4 (stores every character in names and labels correctly).
+- All datetimes are stored in UTC (converted from the FHIR timezone offsets during ingestion).
+- Nullable rule: a column is NOT NULL only where FHIR makes the field mandatory, or where the model or the brief needs it. Otherwise it is nullable, even if 100% present in the Synthea sample.
+- Foreign keys: no ON DELETE CASCADE. Deleting a referenced row is blocked by default, since clinical data is never deleted (legal record).
+- CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values instead of rejecting them silently.
+- Naming: coded values use X_code, X_system, X_display; date-and-time columns end in \_datetime; dates without time end in \_date.
+- Lists: selected by meaning where possible (name by use, phone by system, address by use, MRN by type); otherwise the first entry is taken, and the limitation is documented.
+
 ## Table: patient
 
 | Column            | FHIR path                                                   | MySQL type   | Nullable? | Why keep it                                                                                       |
@@ -46,24 +56,24 @@ Database checks:
 
 ## Table: encounter
 
-| Column            | FHIR path                                                | MySQL type   | Nullable? | Why keep it                                                          |
-| ----------------- | -------------------------------------------------------- | ------------ | --------- | -------------------------------------------------------------------- |
-| encounter_id      | `id`                                                     | VARCHAR(64)  | No        | Primary key (FHIR id)                                                |
-| patient_id        | `subject.reference` (without `urn:uuid:`)                | VARCHAR(64)  | No        | Foreign key to patient                                               |
-| status            | `status`                                                 | VARCHAR(20)  | No        | Real feeds include planned, in-progress, cancelled, entered-in-error |
-| class_code        | `class.code`                                             | VARCHAR(20)  | No        | Broad category: AMB, EMER, IMP...                                    |
-| class_system      | `class.system`                                           | VARCHAR(255) | No        | Code system of the class (no label in source)                        |
-| type_code         | `type[0].coding[0].code`                                 | VARCHAR(50)  | Yes       | Specific visit type (SNOMED CT)                                      |
-| type_system       | `type[0].coding[0].system`                               | VARCHAR(255) | Yes       | Code system of the type                                              |
-| type_display      | `type[0].coding[0].display`                              | VARCHAR(512) | Yes       | Human-readable label                                                 |
-| start_datetime    | `period.start` (UTC)                                     | DATETIME     | Yes       | When the encounter started                                           |
-| end_datetime      | `period.end` (UTC)                                       | DATETIME     | Yes       | When it ended; empty for in-progress encounters                      |
-| reason_code       | `reasonCode[0].coding[0].code`                           | VARCHAR(50)  | Yes       | Why the patient came (SNOMED CT); 28.6% present                      |
-| reason_system     | `reasonCode[0].coding[0].system`                         | VARCHAR(255) | Yes       | Code system of the reason                                            |
-| reason_display    | `reasonCode[0].coding[0].display`                        | VARCHAR(512) | Yes       | Human-readable label                                                 |
-| discharge_code    | `hospitalization.dischargeDisposition.coding[0].code`    | VARCHAR(50)  | Yes       | Where the patient went after the stay; 0.3% present                  |
-| discharge_system  | `hospitalization.dischargeDisposition.coding[0].system`  | VARCHAR(255) | Yes       | Code system of the disposition                                       |
-| discharge_display | `hospitalization.dischargeDisposition.coding[0].display` | VARCHAR(512) | Yes       | Human-readable label                                                 |
+| Column            | FHIR path                                                | MySQL type   | Nullable? | Why keep it                                                                 |
+| ----------------- | -------------------------------------------------------- | ------------ | --------- | --------------------------------------------------------------------------- |
+| encounter_id      | `id`                                                     | VARCHAR(64)  | No        | Primary key (FHIR id)                                                       |
+| patient_id        | `subject.reference` (without `urn:uuid:`)                | VARCHAR(64)  | No        | Foreign key to patient                                                      |
+| status            | `status`                                                 | VARCHAR(20)  | No        | Real feeds include planned, in-progress, cancelled, entered-in-error        |
+| class_code        | `class.code`                                             | VARCHAR(20)  | No        | Broad category: AMB, EMER, IMP...                                           |
+| class_system      | `class.system`                                           | VARCHAR(255) | Yes       | Code system of the class (no label in source); optional inside FHIR's class |
+| type_code         | `type[0].coding[0].code`                                 | VARCHAR(50)  | Yes       | Specific visit type (SNOMED CT)                                             |
+| type_system       | `type[0].coding[0].system`                               | VARCHAR(255) | Yes       | Code system of the type                                                     |
+| type_display      | `type[0].coding[0].display`                              | VARCHAR(512) | Yes       | Human-readable label                                                        |
+| start_datetime    | `period.start` (UTC)                                     | DATETIME     | Yes       | When the encounter started                                                  |
+| end_datetime      | `period.end` (UTC)                                       | DATETIME     | Yes       | When it ended; empty for in-progress encounters                             |
+| reason_code       | `reasonCode[0].coding[0].code`                           | VARCHAR(50)  | Yes       | Why the patient came (SNOMED CT); 28.6% present                             |
+| reason_system     | `reasonCode[0].coding[0].system`                         | VARCHAR(255) | Yes       | Code system of the reason                                                   |
+| reason_display    | `reasonCode[0].coding[0].display`                        | VARCHAR(512) | Yes       | Human-readable label                                                        |
+| discharge_code    | `hospitalization.dischargeDisposition.coding[0].code`    | VARCHAR(50)  | Yes       | Where the patient went after the stay; 0.3% present                         |
+| discharge_system  | `hospitalization.dischargeDisposition.coding[0].system`  | VARCHAR(255) | Yes       | Code system of the disposition                                              |
+| discharge_display | `hospitalization.dischargeDisposition.coding[0].display` | VARCHAR(512) | Yes       | Human-readable label                                                        |
 
 Index: (patient_id, start_datetime), for the /encounters endpoint.
 
@@ -71,7 +81,7 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 
 - `resourceType`: always "Encounter"
 - `subject.display`: copy of the patient's name, already in patient
-- `type[].text`, `dischargeDisposition.text`: repeat the display label
+- `type[].text`, `hospitalization.dischargeDisposition.text`: repeat the display label
 - `participant` (practitioner), `serviceProvider` (organization): left out of the core model; optional extension later
 
 ## Table: observation
@@ -84,7 +94,7 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 | status             | `status`                                    | VARCHAR(20)  | No        | Mandatory in FHIR; real feeds include amended, corrected, entered-in-error |
 | category_code      | `category[0].coding[0].code`                | VARCHAR(50)  | Yes       | Kind of observation, stored as received                                    |
 | category_system    | `category[0].coding[0].system`              | VARCHAR(255) | Yes       | Code system of the category                                                |
-| category_display   | `category[0].coding[0].display`             | VARCHAR(255) | Yes       | Human-readable label                                                       |
+| category_display   | `category[0].coding[0].display`             | VARCHAR(512) | Yes       | Human-readable label                                                       |
 | code               | `code.coding[0].code`                       | VARCHAR(50)  | No        | What was measured (LOINC); used by `?code=`                                |
 | code_system        | `code.coding[0].system`                     | VARCHAR(255) | No        | Code system; required for interpretability                                 |
 | code_display       | `code.coding[0].display`                    | VARCHAR(512) | Yes       | Human-readable label                                                       |
