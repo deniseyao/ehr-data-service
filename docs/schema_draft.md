@@ -12,7 +12,7 @@
 | gender            | `gender`                                                    | VARCHAR(10)  | No        | Administrative gender, core FHIR field                                                            |
 | birth_date        | `birthDate`                                                 | DATE         | No        | Identification, age for clinicians and analysts                                                   |
 | deceased_datetime | `deceasedDateTime` (UTC)                                    | DATETIME     | Yes       | Clinically important; only 15.3% have it                                                          |
-| language_code     | `communication[0].language.coding[0].code` (assumed BCP-47) | VARCHAR(10)  | Yes       | Interpreter needs (19% non-English); code, not label                                              |
+| language_code     | `communication[0].language.coding[0].code` (assumed BCP-47) | VARCHAR(35)  | Yes       | Interpreter needs (19% non-English); code, not label                                              |
 | street            | `address[use=home, else first].line` (joined)               | VARCHAR(255) | Yes       | Administrative contact data                                                                       |
 | city              | `address[use=home, else first].city`                        | VARCHAR(100) | Yes       | Contact; coarse location for Phase 2                                                              |
 | state             | `address[use=home, else first].state`                       | VARCHAR(100) | Yes       | Same                                                                                              |
@@ -125,6 +125,8 @@ Database checks:
 | value_unit_system | `component[].valueQuantity.system`   | VARCHAR(255) | Yes       | UCUM system                                     |
 
 Primary key: (observation_id, component_code). Components have no FHIR id, and each component code is unique within its observation, so no ids are invented.
+
+Index: (component_code), so that /observations?code= can also find component codes (e.g. 8480-6 systolic blood pressure). The primary key starts with observation_id, so it cannot serve a search by component code.
 
 ### Dropped and why
 

@@ -351,3 +351,41 @@ above. Fixes applied:
   details (names, addresses, family information). It cannot be
   reliably anonymized, so the analyst's extract excludes comment
   content (counts at most).
+
+## Full model review (13/12/2026)
+
+### Code filter includes component codes
+
+- /observations?code= searches observation codes and component codes.
+- Reason: values like systolic blood pressure (8480-6) exist only as
+  components of blood pressure observations (55284-4). Searching
+  observation codes only would return nothing for them, although
+  there are 12,840 systolic values.
+- The parent observation is returned with all its components.
+- An index on observation_component(component_code) supports this.
+
+### Patient consistency check in the pipeline
+
+- An observation or condition links to both a patient and an
+  encounter. The pipeline checks that the encounter belongs to the
+  same patient, and logs any mismatch (data quality monitoring).
+
+### language_code widened to VARCHAR(35)
+
+- BCP-47 codes can exceed 10 characters with regional variants; the
+  standard recommends allowing up to 35.
+
+### Carried forward to later steps
+
+- Pipeline: skip existing rows, never delete and reload (comments
+  lock ingested rows); decide where logs go; patient consistency
+  check.
+- API: reject blank comments; order comments by comment_datetime
+  then comment_id; search component codes in ?code=; decide patient
+  summary contents; pagination for list endpoints.
+- Report limitations: author not verified; first entry only for
+  some lists; other FHIR shapes (effective, onset, abatement,
+  deceased) not supported; language assumed BCP-47.
+- Phase 2: exclude comment content, sensitive observation values and
+  identifying patient fields (name, street, phone, MRN).
+- Optional extension: practitioner and organization tables.
