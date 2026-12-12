@@ -76,3 +76,31 @@
 - Columns source, creator, creator_role, creation_datetime record
   where each patient came from and, for API registrations, who
   registered them, with which role, and when (UTC).
+
+## Patient table: middle name
+
+- Date: 12/12/2026
+- Choice: nullable column middle_name, separate from given_name.
+- Definition: the legal middle name as it appears on identity
+  documents (e.g. Filipino middle name). Additional given names
+  (e.g. Anne in "Mary Anne") stay in given_name, as FHIR recommends.
+- Why: the name must be recorded exactly as on identity documents;
+  dropping or merging the middle name creates identity mismatches
+  between documents.
+- Why not "mother's family name" (FHIR extension
+  humanname-mothers-family): the origin of a middle name varies with
+  family situations (e.g. a child given the mother's middle name), so
+  the column stores the name as documented, not its origin.
+- Limitation: empty for all ingested patients (not in Synthea data);
+  only filled through POST /patients.
+
+## Patient table: birthplace not kept
+
+- Date: 12/12/2026
+- Considered for identity vigilance: birthplace is stable and helps
+  tell apart patients with the same name and birth date.
+- Not kept: the project does not implement identity vigilance, no
+  requirement needs it, and it increases re-identification risk.
+- Note for a real French deployment: the national health identity
+  (INS) relies on birth name, given names, birth date, sex and
+  birthplace (as official place codes), so birthplace would be needed.
