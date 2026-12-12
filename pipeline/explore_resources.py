@@ -227,3 +227,80 @@ for title, counter in [
     for value, n in counter.most_common():
         print(f"  {value}: {n}")
 print(f"\nDistinct service providers: {len(providers)}")
+
+
+# 9. Observation details: what is inside the fields
+obs_status = Counter()
+obs_categories = Counter()
+category_len = Counter()      # how many categories per observation
+code_coding_len = Counter()   # how many codings per observation code
+code_systems = Counter()
+component_len = Counter()     # how many components per component observation
+component_parents = Counter() # which observations use components
+component_codes = Counter()
+unit_checks = Counter()       # is unit always equal to the UCUM code?
+value_strings = Counter()
+time_checks = Counter()       # issued compared with effectiveDateTime
+
+for f in files:
+    bundle = json.loads(f.read_text(encoding="utf-8"))
+    for entry in bundle["entry"]:
+        r = entry["resource"]
+        if r["resourceType"] != "Observation":
+            continue
+
+        obs_status[r.get("status")] += 1
+
+        cats = r.get("category", [])
+        category_len[len(cats)] += 1
+        for c in cats:
+            for coding in c.get("coding", []):
+                obs_categories[coding.get("code")] += 1
+
+        codings = r.get("code", {}).get("coding", [])
+        code_coding_len[len(codings)] += 1
+        for coding in codings:
+            code_systems[coding.get("system")] += 1
+
+        if "component" in r:
+            comps = r["component"]
+            component_len[len(comps)] += 1
+            component_parents[codings[0].get("display") if codings else None] += 1
+            for comp in comps:
+                for coding in comp.get("code", {}).get("coding", []):
+                    component_codes[f"{coding.get('code')} {coding.get('display')}"] += 1
+
+        if "valueQuantity" in r:
+            vq = r["valueQuantity"]
+            unit_checks["unit == code" if vq.get("unit") == vq.get("code") else "unit != code"] += 1
+
+        if "valueString" in r:
+            value_strings[r["valueString"][:60]] += 1
+
+        effective = datetime.fromisoformat(r["effectiveDateTime"])
+        issued = datetime.fromisoformat(r["issued"])
+        diff = (issued - effective).total_seconds()
+        if diff < 0:
+            time_checks["issued before effective"] += 1
+        elif diff < 60:
+            time_checks["issued within 1 minute"] += 1
+        else:
+            time_checks["issued more than 1 minute later"] += 1
+
+print("\n===== Observation details =====")
+for title, counter in [
+    ("Status", obs_status),
+    ("Category codes", obs_categories),
+    ("Categories per observation", category_len),
+    ("Codings per observation code", code_coding_len),
+    ("Code systems", code_systems),
+    ("Components per component observation", component_len),
+    ("Observations that use components", component_parents),
+    ("Component codes", component_codes),
+    ("Unit vs UCUM code", unit_checks),
+    ("valueString examples (first 60 characters)", value_strings),
+    ("issued vs effectiveDateTime", time_checks),
+]:
+    print(f"\n{title}:")
+    for value, n in counter.most_common(15):
+        print(f"  {value}: {n}")

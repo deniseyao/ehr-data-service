@@ -68,3 +68,55 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 - `subject.display`: copy of the patient's name, already in patient
 - `type[].text`, `dischargeDisposition.text`: repeat the display label
 - `participant` (practitioner), `serviceProvider` (organization): left out of the core model; optional extension later
+
+## Table: observation
+
+| Column             | FHIR path                                   | MySQL type   | Nullable? | Why keep it                                                                |
+| ------------------ | ------------------------------------------- | ------------ | --------- | -------------------------------------------------------------------------- |
+| observation_id     | `id`                                        | VARCHAR(64)  | No        | Primary key (FHIR id)                                                      |
+| patient_id         | `subject.reference` (without `urn:uuid:`)   | VARCHAR(64)  | No        | Foreign key to patient; required by the patient-centered model             |
+| encounter_id       | `encounter.reference` (without `urn:uuid:`) | VARCHAR(64)  | Yes       | Foreign key to encounter; optional in FHIR                                 |
+| status             | `status`                                    | VARCHAR(20)  | No        | Mandatory in FHIR; real feeds include amended, corrected, entered-in-error |
+| category_code      | `category[0].coding[0].code`                | VARCHAR(50)  | Yes       | Kind of observation, stored as received                                    |
+| category_system    | `category[0].coding[0].system`              | VARCHAR(255) | Yes       | Code system of the category                                                |
+| category_display   | `category[0].coding[0].display`             | VARCHAR(255) | Yes       | Human-readable label                                                       |
+| code               | `code.coding[0].code`                       | VARCHAR(50)  | No        | What was measured (LOINC); used by `?code=`                                |
+| code_system        | `code.coding[0].system`                     | VARCHAR(255) | No        | Code system; required for interpretability                                 |
+| code_display       | `code.coding[0].display`                    | VARCHAR(512) | Yes       | Human-readable label                                                       |
+| effective_datetime | `effectiveDateTime` (UTC)                   | DATETIME     | Yes       | When the measurement was taken                                             |
+| issued_datetime    | `issued` (UTC)                              | DATETIME     | Yes       | When the result entered the record                                         |
+| value_type         | (derived)                                   | VARCHAR(20)  | No        | quantity, codeable_concept, string, component, or other                    |
+| value_numeric      | `valueQuantity.value`                       | DOUBLE       | Yes       | Numeric result                                                             |
+| value_unit         | `valueQuantity.unit`                        | VARCHAR(50)  | Yes       | Readable unit                                                              |
+| value_unit_code    | `valueQuantity.code`                        | VARCHAR(50)  | Yes       | UCUM unit code                                                             |
+| value_unit_system  | `valueQuantity.system`                      | VARCHAR(255) | Yes       | UCUM system                                                                |
+| value_code         | `valueCodeableConcept.coding[0].code`       | VARCHAR(50)  | Yes       | Coded result (e.g. smoking status)                                         |
+| value_code_system  | `valueCodeableConcept.coding[0].system`     | VARCHAR(255) | Yes       | Code system of the coded result                                            |
+| value_display      | `valueCodeableConcept.coding[0].display`    | VARCHAR(512) | Yes       | Human-readable label                                                       |
+| value_string       | `valueString`                               | TEXT         | Yes       | Free-text result                                                           |
+
+Index: (patient_id, code, effective_datetime), for the /observations?code= endpoint.
+
+### Dropped and why
+
+- `resourceType`: always "Observation"
+- `code.text`, `valueCodeableConcept.text`: repeat the display labels
+
+## Table: observation_component
+
+| Column            | FHIR path                            | MySQL type   | Nullable? | Why keep it                                     |
+| ----------------- | ------------------------------------ | ------------ | --------- | ----------------------------------------------- |
+| observation_id    | (parent observation `id`)            | VARCHAR(64)  | No        | Foreign key to observation; part of primary key |
+| component_code    | `component[].code.coding[0].code`    | VARCHAR(50)  | No        | What was measured; part of primary key          |
+| component_system  | `component[].code.coding[0].system`  | VARCHAR(255) | No        | Code system                                     |
+| component_display | `component[].code.coding[0].display` | VARCHAR(512) | Yes       | Human-readable label                            |
+| value_numeric     | `component[].valueQuantity.value`    | DOUBLE       | Yes       | Numeric result                                  |
+| value_unit        | `component[].valueQuantity.unit`     | VARCHAR(50)  | Yes       | Readable unit                                   |
+| value_unit_code   | `component[].valueQuantity.code`     | VARCHAR(50)  | Yes       | UCUM unit code                                  |
+| value_unit_system | `component[].valueQuantity.system`   | VARCHAR(255) | Yes       | UCUM system                                     |
+
+Primary key: (observation_id, component_code). Components have no FHIR id, and each component code is unique within its observation, so no ids are invented.
+
+### Dropped and why
+
+- `component[].code.text`: repeats the display label

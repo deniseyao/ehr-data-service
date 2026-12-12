@@ -107,10 +107,22 @@
 
 ## Nullable rule (from encounter onwards)
 
-- A column is NOT NULL only where FHIR makes the field mandatory
-  (for Encounter: status, class, subject). Other fields are nullable
-  even if 100% present in the Synthea sample, because real feeds
-  may omit them (e.g. a planned encounter has no period yet).
+- A column is NOT NULL where FHIR makes the field mandatory, or where
+  the project's model or requirements need it. Other fields are
+  nullable even if 100% present in the Synthea sample, because real
+  feeds may omit them (e.g. a planned encounter has no period yet).
+- Mandatory in FHIR: Encounter status and class; Observation status
+  and code.
+- Required by the model: the patient link (patient_id). FHIR makes
+  subject optional, but every endpoint is organized by patient, so a
+  record without a patient could never be served. Such records are
+  rejected by the pipeline and logged, not silently loaded.
+- Required by the brief: code and code system for clinical facts
+  ("code, coding system, human-readable label"). Records without
+  them are rejected and logged. The label stays nullable because it
+  can be recovered from the code system; the code cannot.
+- Correction (13/12/2026): an earlier version of this rule said FHIR
+  makes the Encounter subject mandatory. It is optional in FHIR R4.
 
 ## Encounter table: design for real feeds, not only the sample
 
@@ -142,3 +154,51 @@
 - class has no human-readable label in the source (code and system
   only), so labels must come from the HL7 ActCode code system.
 - Discharge disposition is recorded for only 7.5% of inpatient stays.
+
+## Observation table: values
+
+- Date: 13/12/2026
+- One set of columns per value shape (quantity, coded, string), plus
+  value_type saying which one is filled. Each row fills only the
+  columns for its shape.
+- Components (several sub-values, no single value) go in a separate
+  table, observation_component, linked by observation_id.
+- Unexpected value shapes (FHIR allows boolean, integer, range,
+  ratio...) get value_type = "other" and are logged, so no value is
+  lost silently.
+- Units: both the readable unit and the UCUM code are stored. They
+  are identical in this data but can differ in real feeds.
+
+## Observation table: design for real feeds
+
+- status is kept although always "final" here: real feeds include
+  preliminary, amended, corrected and entered-in-error results.
+- issued is kept although always within one minute of the
+  measurement here: real lab results are often issued hours or days
+  later, and when a result entered the record matters for a legal
+  record.
+- Only effectiveDateTime is supported; other FHIR shapes
+  (effectivePeriod, effectiveInstant...) are logged.
+
+## Observation table: sensitive values
+
+- valueString contains special-category data: sexual orientation
+  ("heterosexual"), HIV status, social situation ("Patient is
+  homeless").
+- Kept in the main database: they are part of the clinical record
+  and clinicians need them (e.g. HIV status).
+- Flagged for Phase 2: these observations must be excluded or
+  generalized in the analyst's anonymized extract.
+
+## Data quality findings (Observation)
+
+- Category "vital-signs" (77,124) vs "vital-sign" (107): same concept,
+  inconsistent codes. Stored as received; the pipeline does not
+  rewrite source data.
+- Some numeric results are stored as text ("less than 1.8",
+  "greater than 2.2"), so they cannot be compared numerically.
+- issued is always within one minute of effectiveDateTime (a Synthea
+  simplification).
+- Components appear on blood pressure (12,840) and PROMIS
+  questionnaires (2), always with exactly 2 components.
+- Every observation has exactly one category and one LOINC coding.
