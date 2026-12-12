@@ -168,3 +168,62 @@ for title, counter in [
     print(f"\n{title}:")
     for value, n in counter.most_common():
         print(f"  {value}: {n}")
+
+
+# 8. Encounter details: what is inside the fields
+from datetime import datetime
+
+enc_status = Counter()
+enc_class = Counter()
+type_len = Counter()       # how many type entries per encounter
+type_systems = Counter()   # which code systems the types use
+reason_len = Counter()     # how many reasons per encounter
+part_len = Counter()       # how many participants per encounter
+providers = set()          # distinct service provider names
+discharge = Counter()
+period_checks = Counter()
+
+for f in files:
+    bundle = json.loads(f.read_text(encoding="utf-8"))
+    for entry in bundle["entry"]:
+        r = entry["resource"]
+        if r["resourceType"] != "Encounter":
+            continue
+
+        enc_status[r.get("status")] += 1
+        enc_class[r.get("class", {}).get("code")] += 1
+
+        types = r.get("type", [])
+        type_len[len(types)] += 1
+        for t in types:
+            for c in t.get("coding", []):
+                type_systems[c.get("system")] += 1
+
+        reason_len[len(r.get("reasonCode", []))] += 1
+        part_len[len(r.get("participant", []))] += 1
+        providers.add(r.get("serviceProvider", {}).get("display"))
+
+        if "hospitalization" in r:
+            disp = r["hospitalization"].get("dischargeDisposition", {})
+            discharge[disp.get("text")] += 1
+
+        # Data quality: does every encounter end after it starts?
+        start = datetime.fromisoformat(r["period"]["start"])
+        end = datetime.fromisoformat(r["period"]["end"])
+        period_checks["end before start" if end < start else "end after or equal to start"] += 1
+
+print("\n===== Encounter details =====")
+for title, counter in [
+    ("Status", enc_status),
+    ("Class codes", enc_class),
+    ("Type entries per encounter", type_len),
+    ("Type code systems", type_systems),
+    ("Reasons per encounter", reason_len),
+    ("Participants per encounter", part_len),
+    ("Discharge dispositions", discharge),
+    ("Period checks", period_checks),
+]:
+    print(f"\n{title}:")
+    for value, n in counter.most_common():
+        print(f"  {value}: {n}")
+print(f"\nDistinct service providers: {len(providers)}")

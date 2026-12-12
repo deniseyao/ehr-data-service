@@ -38,3 +38,33 @@
 - Mother's maiden name: identifying, not needed; not a middle name in this US data
 - GPS coordinates: pinpoints a home, no user needs it
 - SSN, driver's license, passport: highly identifying, not needed
+
+## Table: encounter
+
+| Column            | FHIR path                                                | MySQL type   | Nullable? | Why keep it                                                          |
+| ----------------- | -------------------------------------------------------- | ------------ | --------- | -------------------------------------------------------------------- |
+| encounter_id      | `id`                                                     | VARCHAR(64)  | No        | Primary key (FHIR id)                                                |
+| patient_id        | `subject.reference` (without `urn:uuid:`)                | VARCHAR(64)  | No        | Foreign key to patient                                               |
+| status            | `status`                                                 | VARCHAR(20)  | No        | Real feeds include planned, in-progress, cancelled, entered-in-error |
+| class_code        | `class.code`                                             | VARCHAR(20)  | No        | Broad category: AMB, EMER, IMP...                                    |
+| class_system      | `class.system`                                           | VARCHAR(255) | No        | Code system of the class (no label in source)                        |
+| type_code         | `type[0].coding[0].code`                                 | VARCHAR(50)  | Yes       | Specific visit type (SNOMED CT)                                      |
+| type_system       | `type[0].coding[0].system`                               | VARCHAR(255) | Yes       | Code system of the type                                              |
+| type_display      | `type[0].coding[0].display`                              | VARCHAR(512) | Yes       | Human-readable label                                                 |
+| start_datetime    | `period.start` (UTC)                                     | DATETIME     | Yes       | When the encounter started                                           |
+| end_datetime      | `period.end` (UTC)                                       | DATETIME     | Yes       | When it ended; empty for in-progress encounters                      |
+| reason_code       | `reasonCode[0].coding[0].code`                           | VARCHAR(50)  | Yes       | Why the patient came (SNOMED CT); 28.6% present                      |
+| reason_system     | `reasonCode[0].coding[0].system`                         | VARCHAR(255) | Yes       | Code system of the reason                                            |
+| reason_display    | `reasonCode[0].coding[0].display`                        | VARCHAR(512) | Yes       | Human-readable label                                                 |
+| discharge_code    | `hospitalization.dischargeDisposition.coding[0].code`    | VARCHAR(50)  | Yes       | Where the patient went after the stay; 0.3% present                  |
+| discharge_system  | `hospitalization.dischargeDisposition.coding[0].system`  | VARCHAR(255) | Yes       | Code system of the disposition                                       |
+| discharge_display | `hospitalization.dischargeDisposition.coding[0].display` | VARCHAR(512) | Yes       | Human-readable label                                                 |
+
+Index: (patient_id, start_datetime), for the /encounters endpoint.
+
+### Dropped and why
+
+- `resourceType`: always "Encounter"
+- `subject.display`: copy of the patient's name, already in patient
+- `type[].text`, `dischargeDisposition.text`: repeat the display label
+- `participant` (practitioner), `serviceProvider` (organization): left out of the core model; optional extension later

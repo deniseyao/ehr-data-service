@@ -104,3 +104,41 @@
 - Note for a real French deployment: the national health identity
   (INS) relies on birth name, given names, birth date, sex and
   birthplace (as official place codes), so birthplace would be needed.
+
+## Nullable rule (from encounter onwards)
+
+- A column is NOT NULL only where FHIR makes the field mandatory
+  (for Encounter: status, class, subject). Other fields are nullable
+  even if 100% present in the Synthea sample, because real feeds
+  may omit them (e.g. a planned encounter has no period yet).
+
+## Encounter table: design for real feeds, not only the sample
+
+- Date: 12/12/2026
+- status is kept although always "finished" here: real feeds contain
+  planned, in-progress, cancelled and entered-in-error encounters.
+  entered-in-error records are flagged, never deleted (legal record).
+- end_datetime is nullable: in-progress encounters have no end yet.
+- discharge disposition is kept although sparse (158 of 2,108
+  inpatient stays): real inpatient stays almost always have one.
+
+## Encounter table: lists reduced to their first entry
+
+- type, reasonCode and their coding lists always contain exactly one
+  entry in this data. Only the first entry is loaded.
+- Limitation: if a future feed has several types, several reasons,
+  or several codings of the same concept, only the first is kept.
+
+## Encounter table: practitioner and organization
+
+- Not loaded in the core model: not required, heavily duplicated
+  across files (1,036 distinct practitioners out of 2,980 entries).
+- Can be added later as tables with foreign keys from encounter;
+  the raw files are kept and ingestion is repeatable.
+
+## Data quality findings (Encounter)
+
+- Every encounter ends after or at its start (no invalid periods).
+- class has no human-readable label in the source (code and system
+  only), so labels must come from the HL7 ActCode code system.
+- Discharge disposition is recorded for only 7.5% of inpatient stays.
