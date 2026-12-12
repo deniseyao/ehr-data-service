@@ -31,3 +31,48 @@
 
 - Excluded: Claim, ExplanationOfBenefit (billing, not clinical),
   Practitioner, Organization (not required, heavily duplicated)
+
+## Data quality findings (Patient)
+
+- Language labels are inconsistent ("French" vs "French (France)"),
+  so the language code is stored instead, and not the label.
+- Marital status text mixes short codes ("M", "S") and full
+  descriptions ("Never Married"). In the HL7 v3 MaritalStatus code
+  system used by the data, "S" officially means "Never Married", so
+  the two labels likely refer to the same status. Marital status is
+  not loaded (see schema_draft.md), so this does not affect the model.
+- 329 patients have both an official and a maiden name; only the
+  official name is loaded, selected by `use`, not by list position.
+- MRN always equals the Synthea identifier, never the FHIR id.
+  The FHIR id is the primary key; the MRN is kept as a staff identifier.
+
+## Interpretation: "clinicians read full records"
+
+- Read as the full clinical record (encounters, observations,
+  conditions, comments), not every administrative FHIR field.
+
+## Patient table: data minimization
+
+- Date: 12/12/2026
+- Only fields needed by a user or requirement are loaded.
+- Full keep/drop list with reasons: see docs/schema_draft.md.
+- The raw FHIR files are kept untouched, so nothing is lost.
+- Anonymization is separate (Phase 2, analyst only); the main
+  database keeps identities for clinicians, patients and data manager.
+
+## Patient table: nullable contact fields
+
+- Date: 12/12/2026
+- Choice: phone and address fields are nullable.
+- Why: real patients can arrive without contact details (emergencies,
+  no fixed address, no phone, visitors from abroad). Requiring them
+  would block registration or push staff to enter fake values, which
+  is worse data quality than NULL.
+- Known limitation: the API has no endpoint to update a patient, so
+  missing details can only be added later as a comment.
+
+## Patient table: traceability
+
+- Columns source, creator, creator_role, creation_datetime record
+  where each patient came from and, for API registrations, who
+  registered them, with which role, and when (UTC).
