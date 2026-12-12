@@ -111,3 +111,60 @@ INVENTORY_FILE.write_text("\n".join(lines), encoding="utf-8")
 print("\nField inventory written to", INVENTORY_FILE)
 for rtype in sorted(INVENTORY_TYPES):
     print(f"  {rtype}: {len(path_counts[rtype])} distinct field paths")
+
+
+# 7. Patient details: what is inside the lists
+name_count = Counter()   # how many name entries per patient
+name_use = Counter()     # official, maiden...
+given_len = Counter()    # how many given names per name entry
+prefixes = Counter()
+suffixes = Counter()
+languages = Counter()
+marital = Counter()
+id_checks = Counter()
+
+for f in files:
+    bundle = json.loads(f.read_text(encoding="utf-8"))
+    for entry in bundle["entry"]:
+        r = entry["resource"]
+        if r["resourceType"] != "Patient":
+            continue
+
+        names = r.get("name", [])
+        name_count[len(names)] += 1
+        for n in names:
+            name_use[n.get("use")] += 1
+            given_len[len(n.get("given", []))] += 1
+            for p in n.get("prefix", []):
+                prefixes[p] += 1
+            for s in n.get("suffix", []):
+                suffixes[s] += 1
+
+        for c in r.get("communication", []):
+            languages[c["language"].get("text")] += 1
+
+        marital[r.get("maritalStatus", {}).get("text")] += 1
+
+        # Compare the identifiers with the FHIR id
+        ident = {}
+        for i in r.get("identifier", []):
+            label = i.get("type", {}).get("text", "Synthea id")
+            ident[label] = i.get("value")
+        mrn = ident.get("Medical Record Number")
+        id_checks["MRN == Synthea id" if mrn == ident.get("Synthea id") else "MRN != Synthea id"] += 1
+        id_checks["MRN == FHIR id" if mrn == r["id"] else "MRN != FHIR id"] += 1
+
+print("\n===== Patient details =====")
+for title, counter in [
+    ("Name entries per patient", name_count),
+    ("Name use values", name_use),
+    ("Given names per name entry", given_len),
+    ("Prefixes", prefixes),
+    ("Suffixes", suffixes),
+    ("Languages", languages),
+    ("Marital status", marital),
+    ("Identifier checks", id_checks),
+]:
+    print(f"\n{title}:")
+    for value, n in counter.most_common():
+        print(f"  {value}: {n}")
