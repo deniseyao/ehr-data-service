@@ -304,3 +304,57 @@ for title, counter in [
     print(f"\n{title}:")
     for value, n in counter.most_common(15):
         print(f"  {value}: {n}")
+
+
+# 10. Condition details: what is inside the fields
+cond_clinical = Counter()
+cond_verification = Counter()
+cond_coding_len = Counter()
+cond_systems = Counter()
+abatement_vs_status = Counter()  # does an end date match a resolved status?
+cond_time_checks = Counter()
+
+for f in files:
+    bundle = json.loads(f.read_text(encoding="utf-8"))
+    for entry in bundle["entry"]:
+        r = entry["resource"]
+        if r["resourceType"] != "Condition":
+            continue
+
+        clinical = r.get("clinicalStatus", {}).get("coding", [{}])[0].get("code")
+        verification = r.get("verificationStatus", {}).get("coding", [{}])[0].get("code")
+        cond_clinical[clinical] += 1
+        cond_verification[verification] += 1
+
+        codings = r.get("code", {}).get("coding", [])
+        cond_coding_len[len(codings)] += 1
+        for coding in codings:
+            cond_systems[coding.get("system")] += 1
+
+        has_end = "abatementDateTime" in r
+        abatement_vs_status[f"end date: {'yes' if has_end else 'no'}, clinical status: {clinical}"] += 1
+
+        onset = datetime.fromisoformat(r["onsetDateTime"])
+        recorded = datetime.fromisoformat(r["recordedDate"])
+        if recorded < onset:
+            cond_time_checks["recorded before onset"] += 1
+        elif recorded == onset:
+            cond_time_checks["recorded at onset"] += 1
+        else:
+            cond_time_checks["recorded after onset"] += 1
+        if has_end:
+            end = datetime.fromisoformat(r["abatementDateTime"])
+            cond_time_checks["end before onset" if end < onset else "end after or at onset"] += 1
+
+print("\n===== Condition details =====")
+for title, counter in [
+    ("Clinical status", cond_clinical),
+    ("Verification status", cond_verification),
+    ("Codings per condition code", cond_coding_len),
+    ("Code systems", cond_systems),
+    ("End date vs clinical status", abatement_vs_status),
+    ("Date checks", cond_time_checks),
+]:
+    print(f"\n{title}:")
+    for value, n in counter.most_common(15):
+        print(f"  {value}: {n}")

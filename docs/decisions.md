@@ -202,3 +202,96 @@
 - Components appear on blood pressure (12,840) and PROMIS
   questionnaires (2), always with exactly 2 components.
 - Every observation has exactly one category and one LOINC coding.
+
+## Consistency review (13/12/2026)
+
+All tables were checked against each other and against the rules
+above. Fixes applied:
+
+### Patient: required identity fields
+
+- family_name, given_name, gender and birth_date stay NOT NULL,
+  although FHIR makes them optional: the model requires every patient
+  to be identifiable.
+- Unidentified patients (e.g. unconscious emergency arrivals) get a
+  provisional identity (placeholder name, estimated birth date), as
+  in hospital identity vigilance practice, corrected later.
+- FHIR patients missing these fields are rejected and logged.
+
+### Patient: list selection by meaning, not position
+
+- Like the name (selected by use = official), phone and address are
+  selected by meaning: phone = first telecom entry with
+  system = phone; address = the entry with use = home, otherwise the
+  first one.
+- Reason: telecom can hold several phones and emails, and address can
+  hold home, work and old addresses; position is not guaranteed.
+
+### Patient: other shapes of deceased
+
+- Only deceasedDateTime is supported. FHIR also allows
+  deceasedBoolean (true without a date); these cases are logged.
+
+### Patient: language system
+
+- The language code is assumed to be BCP-47 (always the case in
+  this data). FHIR only prefers this system, so a feed using another
+  one would need a language_system column.
+
+### Naming
+
+- Coded values follow the pattern X_code, X_system, X_display.
+  value_code_system was renamed value_system to match.
+- All datetime columns are stored in UTC, including patient's
+  deceased_datetime and creation_datetime.
+
+### Open point
+
+- Several rules say records are "rejected and logged". Where logs
+  are stored (log file per run or log table) is decided with the
+  pipeline design; it also supports the data manager's
+  "monitor data quality" role.
+
+## Condition table: name
+
+- Date: 13/12/2026
+- Table named patient_condition, not condition: CONDITION is a
+  reserved word in MySQL, and every query would need backticks.
+- Not named diagnosis: FHIR Conditions include disorders, findings
+  and situations (SNOMED semantic tags), not only diagnoses.
+
+## Condition table: design for real feeds
+
+- verification_status is kept although always "confirmed" here:
+  real feeds include provisional, refuted and entered-in-error.
+  A wrong diagnosis is marked refuted, never deleted (legal record).
+- recorded_datetime is kept although always equal to onset here:
+  in reality conditions are often recorded long after they begin.
+- Only onsetDateTime and abatementDateTime are supported; other FHIR
+  shapes (age, period, range, string) are logged.
+- Status codes are stored without their system: FHIR requires a
+  single code system for each, and the codes are readable words.
+
+## Condition table: episodes
+
+- The same condition can appear several times for one patient (e.g.
+  three separate viral sinusitis entries), each with its own id and
+  dates. Each row is an episode, not a duplicate.
+
+## API: conditions endpoint
+
+- The brief's endpoint list has no endpoint for conditions, so the
+  second fact type would be loaded but never visible.
+- Added GET /patients/{id}/conditions, with the same permissions as
+  /observations (clinician: yes, patient: own only, data manager:
+  yes). The brief's list is a minimum, so this is allowed.
+
+## Data quality findings (Condition)
+
+- End date and clinical status are fully consistent: all 4,598
+  resolved conditions have an end date, none of the 4,168 active
+  ones do.
+- Every end date is after or at its onset.
+- recordedDate always equals onsetDateTime (Synthea simplification).
+- Every condition is confirmed and coded with exactly one SNOMED CT
+  code.

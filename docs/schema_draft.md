@@ -2,28 +2,28 @@
 
 ## Table: patient
 
-| Column            | FHIR path                                        | MySQL type   | Nullable? | Why keep it                                                                                       |
-| ----------------- | ------------------------------------------------ | ------------ | --------- | ------------------------------------------------------------------------------------------------- |
-| patient_id        | `id`                                             | VARCHAR(64)  | No        | Primary key (FHIR id, or UUID for API patients)                                                   |
-| family_name       | `name[use=official].family`                      | VARCHAR(100) | No        | Clinician must identify the patient                                                               |
-| given_name        | `name[use=official].given` (joined with a space) | VARCHAR(200) | No        | Same; supports several given names                                                                |
-| middle_name       | (not in Synthea data; no exact core FHIR field)  | VARCHAR(100) | Yes       | Legal middle name as on identity documents (e.g. Filipino middle name); distinct from given names |
-| suffix            | `name[use=official].suffix`                      | VARCHAR(20)  | Yes       | Part of legal identity (Jr., III); rare                                                           |
-| gender            | `gender`                                         | VARCHAR(10)  | No        | Administrative gender, core FHIR field                                                            |
-| birth_date        | `birthDate`                                      | DATE         | No        | Identification, age for clinicians and analysts                                                   |
-| deceased_datetime | `deceasedDateTime`                               | DATETIME     | Yes       | Clinically important; only 15.3% have it                                                          |
-| language_code     | `communication[0].language.coding[0].code`       | VARCHAR(10)  | Yes       | Interpreter needs (19% non-English); code, not label                                              |
-| street            | `address[0].line` (joined)                       | VARCHAR(255) | Yes       | Administrative contact data                                                                       |
-| city              | `address[0].city`                                | VARCHAR(100) | Yes       | Contact; coarse location for Phase 2                                                              |
-| state             | `address[0].state`                               | VARCHAR(100) | Yes       | Same                                                                                              |
-| postal_code       | `address[0].postalCode`                          | VARCHAR(20)  | Yes       | Same; missing for 287 patients                                                                    |
-| country           | `address[0].country`                             | VARCHAR(10)  | Yes       | Same                                                                                              |
-| phone             | `telecom[0].value`                               | VARCHAR(30)  | Yes       | Administrative contact data                                                                       |
-| mrn               | `identifier[type=Medical Record Number].value`   | VARCHAR(64)  | Yes       | Identifier used by hospital staff                                                                 |
-| source            | (not from FHIR)                                  | VARCHAR(10)  | No        | `fhir` or `api`: origin of the row                                                                |
-| creator           | (not from FHIR)                                  | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
-| creator_role      | (not from FHIR)                                  | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
-| creation_datetime | (not from FHIR)                                  | DATETIME     | Yes       | When, in UTC (API only)                                                                           |
+| Column            | FHIR path                                                   | MySQL type   | Nullable? | Why keep it                                                                                       |
+| ----------------- | ----------------------------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------- |
+| patient_id        | `id`                                                        | VARCHAR(64)  | No        | Primary key (FHIR id, or UUID for API patients)                                                   |
+| family_name       | `name[use=official].family`                                 | VARCHAR(100) | No        | Clinician must identify the patient                                                               |
+| given_name        | `name[use=official].given` (joined with a space)            | VARCHAR(200) | No        | Same; supports several given names                                                                |
+| middle_name       | (not in Synthea data; no exact core FHIR field)             | VARCHAR(100) | Yes       | Legal middle name as on identity documents (e.g. Filipino middle name); distinct from given names |
+| suffix            | `name[use=official].suffix`                                 | VARCHAR(20)  | Yes       | Part of legal identity (Jr., III); rare                                                           |
+| gender            | `gender`                                                    | VARCHAR(10)  | No        | Administrative gender, core FHIR field                                                            |
+| birth_date        | `birthDate`                                                 | DATE         | No        | Identification, age for clinicians and analysts                                                   |
+| deceased_datetime | `deceasedDateTime` (UTC)                                    | DATETIME     | Yes       | Clinically important; only 15.3% have it                                                          |
+| language_code     | `communication[0].language.coding[0].code` (assumed BCP-47) | VARCHAR(10)  | Yes       | Interpreter needs (19% non-English); code, not label                                              |
+| street            | `address[use=home, else first].line` (joined)               | VARCHAR(255) | Yes       | Administrative contact data                                                                       |
+| city              | `address[use=home, else first].city`                        | VARCHAR(100) | Yes       | Contact; coarse location for Phase 2                                                              |
+| state             | `address[use=home, else first].state`                       | VARCHAR(100) | Yes       | Same                                                                                              |
+| postal_code       | `address[use=home, else first].postalCode`                  | VARCHAR(20)  | Yes       | Same; missing for 287 patients                                                                    |
+| country           | `address[use=home, else first].country`                     | VARCHAR(10)  | Yes       | Same                                                                                              |
+| phone             | `telecom[system=phone, first].value`                        | VARCHAR(30)  | Yes       | Administrative contact data                                                                       |
+| mrn               | `identifier[type=Medical Record Number].value`              | VARCHAR(64)  | Yes       | Identifier used by hospital staff                                                                 |
+| source            | (not from FHIR)                                             | VARCHAR(10)  | No        | `fhir` or `api`: origin of the row                                                                |
+| creator           | (not from FHIR)                                             | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
+| creator_role      | (not from FHIR)                                             | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
+| creation_datetime | (not from FHIR, UTC)                                        | DATETIME     | Yes       | When the patient was registered (API only)                                                        |
 
 ### Dropped and why
 
@@ -91,7 +91,7 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 | value_unit_code    | `valueQuantity.code`                        | VARCHAR(50)  | Yes       | UCUM unit code                                                             |
 | value_unit_system  | `valueQuantity.system`                      | VARCHAR(255) | Yes       | UCUM system                                                                |
 | value_code         | `valueCodeableConcept.coding[0].code`       | VARCHAR(50)  | Yes       | Coded result (e.g. smoking status)                                         |
-| value_code_system  | `valueCodeableConcept.coding[0].system`     | VARCHAR(255) | Yes       | Code system of the coded result                                            |
+| value_system       | `valueCodeableConcept.coding[0].system`     | VARCHAR(255) | Yes       | Code system of the coded result                                            |
 | value_display      | `valueCodeableConcept.coding[0].display`    | VARCHAR(512) | Yes       | Human-readable label                                                       |
 | value_string       | `valueString`                               | TEXT         | Yes       | Free-text result                                                           |
 
@@ -120,3 +120,27 @@ Primary key: (observation_id, component_code). Components have no FHIR id, and e
 ### Dropped and why
 
 - `component[].code.text`: repeats the display label
+
+## Table: patient_condition
+
+| Column              | FHIR path                                   | MySQL type   | Nullable? | Why keep it                                                         |
+| ------------------- | ------------------------------------------- | ------------ | --------- | ------------------------------------------------------------------- |
+| condition_id        | `id`                                        | VARCHAR(64)  | No        | Primary key (FHIR id)                                               |
+| patient_id          | `subject.reference` (without `urn:uuid:`)   | VARCHAR(64)  | No        | Foreign key to patient; mandatory in FHIR and required by the model |
+| encounter_id        | `encounter.reference` (without `urn:uuid:`) | VARCHAR(64)  | Yes       | Foreign key to encounter; optional in FHIR                          |
+| code                | `code.coding[0].code`                       | VARCHAR(50)  | No        | The condition (SNOMED CT); required by the brief                    |
+| code_system         | `code.coding[0].system`                     | VARCHAR(255) | No        | Code system; required by the brief                                  |
+| code_display        | `code.coding[0].display`                    | VARCHAR(512) | Yes       | Human-readable label (includes the SNOMED semantic tag)             |
+| clinical_status     | `clinicalStatus.coding[0].code`             | VARCHAR(30)  | Yes       | active, resolved... (single required FHIR code system)              |
+| verification_status | `verificationStatus.coding[0].code`         | VARCHAR(30)  | Yes       | confirmed, refuted, entered-in-error...                             |
+| onset_datetime      | `onsetDateTime` (UTC)                       | DATETIME     | Yes       | When the condition began                                            |
+| abatement_datetime  | `abatementDateTime` (UTC)                   | DATETIME     | Yes       | When it ended; empty for active conditions                          |
+| recorded_datetime   | `recordedDate` (UTC)                        | DATETIME     | Yes       | When it entered the record                                          |
+
+Index: (patient_id, onset_datetime), for the /conditions endpoint.
+
+### Dropped and why
+
+- `resourceType`: always "Condition"
+- `code.text`: repeats the display label
+- Status code systems: FHIR requires one specific system for each status, so storing it in every row adds nothing
