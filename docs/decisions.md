@@ -412,3 +412,69 @@ above. Fixes applied:
   \_display column.
 - A conventions section was added at the top of schema_draft.md,
   gathering the rules that apply to every table.
+
+## Re-analysis against the brief (13/12/2026)
+
+### Changed resources are logged, never overwritten or skipped silently
+
+- The brief says the data manager must not "overwrite clinical
+  observations silently". Skipping an existing row without checking
+  is silent too.
+- On a re-run, the pipeline compares an incoming resource with the
+  stored row: identical rows are skipped; rows whose content differs
+  are not overwritten and are logged as changed_resource.
+
+### Ingestion traceability and data quality tables
+
+- New tables ingestion_run (one row per pipeline run: who, role,
+  when, outcome) and data_quality_issue (one row per problem found).
+- New column ingestion_run_id on patient, encounter, observation and
+  patient_condition: the run that loaded each row. Components inherit
+  it from their observation; API patients have their own
+  traceability columns, so it stays empty for them.
+- Why: the brief makes the data manager responsible for running the
+  pipeline and monitoring data quality, and requires additions to be
+  traceable (who, which role, when). Ingestion adds most of the data,
+  so it must be traceable too.
+- Why tables rather than a log file: tables can be queried (e.g. all
+  issues from the last run), so data quality can actually be
+  monitored, and later exposed to the data manager.
+- This resolves the open point "where are logs stored".
+
+### API database user: no UPDATE or DELETE anywhere
+
+- The API connects as a separate database user with SELECT on all
+  tables and INSERT only on patient and comment. No UPDATE or DELETE
+  on any table.
+- Extends the earlier comment-only rule to the whole database, since
+  the brief forbids any endpoint from modifying or deleting clinical
+  data. The pipeline loads data as ehr_admin.
+
+## Limitations (versioning)
+
+- One version is stored per FHIR id. In FHIR, an amended or corrected
+  result often keeps the same id, so the new version cannot be stored
+  without overwriting the original. It is logged as changed_resource
+  for review instead of being lost silently. A full version history
+  (one row per version) is beyond the brief.
+
+## Schema review after ingestion tables (13/12/2026)
+
+- CHECK list extended to the new project-defined lists: run_by_role,
+  ingestion_run status, issue_type.
+- The pipeline updates its own ingestion_run row at the end of a run
+  (status, finished_datetime). This is the only UPDATE in the system;
+  it concerns operational metadata, never clinical data.
+- New CHECK on patient: every row is traceable by its origin.
+  source = 'fhir' requires ingestion_run_id; source = 'api' requires
+  creator, creator_role and creation_datetime.
+- Load order: ingestion_run first, then patient, encounter,
+  observation, observation_component, patient_condition.
+
+## Patient mismatch handling (13/12/2026)
+
+- An observation or condition whose encounter belongs to another
+  patient is loaded with its patient link (from subject), with
+  encounter_id left empty, and logged as patient_mismatch.
+- Rejecting it would lose a valid measurement; loading the wrong
+  link would store data known to be inconsistent.

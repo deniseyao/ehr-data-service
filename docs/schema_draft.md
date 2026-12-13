@@ -6,9 +6,12 @@
 - All datetimes are stored in UTC (converted from the FHIR timezone offsets during ingestion).
 - Nullable rule: a column is NOT NULL only where FHIR makes the field mandatory, or where the model or the brief needs it. Otherwise it is nullable, even if 100% present in the Synthea sample.
 - Foreign keys: no ON DELETE CASCADE. Deleting a referenced row is blocked by default, since clinical data is never deleted (legal record).
-- CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values. A CHECK on them would make the database reject the insert with an error instead.
+- CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role, run_by_role, ingestion_run status, issue_type). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values. A CHECK on them would make the database reject the insert with an error instead.
 - Naming: coded values use X_code, X_system, X_display; date-and-time columns end in \_datetime; dates without time end in \_date.
 - Lists: selected by meaning where possible (name by use, phone by system, address by use, MRN by type); otherwise the first entry is taken, and the limitation is documented.
+- Database users: the pipeline loads data as ehr_admin. The API connects as a separate user with SELECT on all tables and INSERT only on patient and comment; no UPDATE or DELETE on any table, so even a bug in the API cannot change clinical data.
+- Ingestion traceability: every ingested row records the pipeline run that loaded it (ingestion_run_id). On a re-run, an existing row is never overwritten: identical rows are skipped, and rows whose content changed are logged in data_quality_issue for review.
+- Only one UPDATE exists in the system: the pipeline closes its own ingestion_run row (status and finished_datetime) at the end of a run. This is operational metadata about the pipeline, not clinical data; clinical rows are never updated.
 
 ## Table: patient
 
@@ -34,11 +37,13 @@
 | creator           | (not from FHIR)                                             | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
 | creator_role      | (not from FHIR)                                             | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
 | creation_datetime | (not from FHIR, UTC)                                        | DATETIME     | Yes       | When the patient was registered (API only)                                                        |
+| ingestion_run_id  | (pipeline)                                                  | BIGINT       | Yes       | Foreign key to ingestion_run: run that loaded the row (FHIR patients); empty for API patients     |
 
 Database checks:
 
 - source IN ('fhir', 'api')
 - creator_role IN ('clinician', 'patient', 'data_manager', 'data_analyst') when filled
+- Traceability by origin: if source = 'fhir', ingestion_run_id is filled; if source = 'api', creator, creator_role and creation_datetime are filled
 
 ### Dropped and why
 
@@ -74,6 +79,7 @@ Database checks:
 | discharge_code    | `hospitalization.dischargeDisposition.coding[0].code`    | VARCHAR(50)  | Yes       | Where the patient went after the stay; 0.3% present                         |
 | discharge_system  | `hospitalization.dischargeDisposition.coding[0].system`  | VARCHAR(255) | Yes       | Code system of the disposition                                              |
 | discharge_display | `hospitalization.dischargeDisposition.coding[0].display` | VARCHAR(512) | Yes       | Human-readable label                                                        |
+| ingestion_run_id  | (pipeline)                                               | BIGINT       | No        | Foreign key to ingestion_run: run that loaded the row                       |
 
 Index: (patient_id, start_datetime), for the /encounters endpoint.
 
@@ -109,6 +115,7 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 | value_system       | `valueCodeableConcept.coding[0].system`     | VARCHAR(255) | Yes       | Code system of the coded result                                            |
 | value_display      | `valueCodeableConcept.coding[0].display`    | VARCHAR(512) | Yes       | Human-readable label                                                       |
 | value_string       | `valueString`                               | TEXT         | Yes       | Free-text result                                                           |
+| ingestion_run_id   | (pipeline)                                  | BIGINT       | No        | Foreign key to ingestion_run: run that loaded the row                      |
 
 Index: (patient_id, code, effective_datetime), for the /observations?code= endpoint.
 
@@ -157,6 +164,7 @@ Index: (component_code), so that /observations?code= can also find component cod
 | onset_datetime      | `onsetDateTime` (UTC)                       | DATETIME     | Yes       | When the condition began                                            |
 | abatement_datetime  | `abatementDateTime` (UTC)                   | DATETIME     | Yes       | When it ended; empty for active conditions                          |
 | recorded_datetime   | `recordedDate` (UTC)                        | DATETIME     | Yes       | When it entered the record                                          |
+| ingestion_run_id    | (pipeline)                                  | BIGINT       | No        | Foreign key to ingestion_run: run that loaded the row               |
 
 Index: (patient_id, onset_datetime), for the /conditions endpoint.
 
@@ -201,3 +209,51 @@ Database checks:
 - No endpoint updates or deletes a comment (append-only).
 - Comments are returned ordered by comment_datetime, then comment_id
   (stable order when two comments share the same second).
+
+## Table: ingestion_run
+
+| Column            | Source                    | MySQL type            | Nullable? | Why                                                     |
+| ----------------- | ------------------------- | --------------------- | --------- | ------------------------------------------------------- |
+| run_id            | generated by the database | BIGINT AUTO_INCREMENT | No        | Primary key                                             |
+| run_by            | pipeline (who started it) | VARCHAR(100)          | No        | Who ran the pipeline                                    |
+| run_by_role       | pipeline                  | VARCHAR(30)           | No        | With which role (normally data_manager)                 |
+| source_name       | pipeline                  | VARCHAR(255)          | Yes       | Which dataset was loaded (e.g. synthea_fhir_r4_sep2019) |
+| started_datetime  | pipeline (UTC)            | DATETIME              | No        | When the run started                                    |
+| finished_datetime | pipeline (UTC)            | DATETIME              | Yes       | When it ended; empty while running or if it crashed     |
+| status            | pipeline                  | VARCHAR(20)           | No        | running, completed or failed                            |
+| files_read        | pipeline                  | INT                   | Yes       | Number of FHIR files processed                          |
+
+Database checks:
+
+- run_by_role IN ('clinician', 'patient', 'data_manager', 'data_analyst')
+- status IN ('running', 'completed', 'failed')
+
+Row counts per table are not stored: they can be derived by counting rows with a given ingestion_run_id.
+
+## Table: data_quality_issue
+
+| Column            | Source                    | MySQL type            | Nullable? | Why                                                                       |
+| ----------------- | ------------------------- | --------------------- | --------- | ------------------------------------------------------------------------- |
+| issue_id          | generated by the database | BIGINT AUTO_INCREMENT | No        | Primary key                                                               |
+| run_id            | pipeline                  | BIGINT                | No        | Foreign key to ingestion_run: run that found the issue                    |
+| source_file       | pipeline                  | VARCHAR(255)          | Yes       | FHIR file where the issue was found                                       |
+| resource_type     | pipeline                  | VARCHAR(50)           | Yes       | Patient, Encounter, Observation, Condition                                |
+| resource_id       | pipeline                  | VARCHAR(64)           | Yes       | FHIR id of the resource (no foreign key: rejected records are not loaded) |
+| issue_type        | pipeline                  | VARCHAR(50)           | No        | Kind of issue (see checks)                                                |
+| details           | pipeline                  | TEXT                  | Yes       | What exactly was wrong (field, value, difference)                         |
+| detected_datetime | pipeline (UTC)            | DATETIME              | No        | When it was found                                                         |
+
+Index: (run_id, issue_type), to review the issues of a run by kind.
+
+Database checks:
+
+- issue_type IN ('parse_error', 'rejected_missing_field', 'unexpected_value', 'unsupported_shape', 'patient_mismatch', 'changed_resource')
+
+Issue types:
+
+- parse_error: a file could not be read as JSON
+- rejected_missing_field: a required field is missing (e.g. patient name, observation code); the record is not loaded
+- unexpected_value: a FHIR-coded value outside the expected list; stored as received and logged
+- unsupported_shape: a field in a shape the model does not support (e.g. effectivePeriod, deceasedBoolean); the record is loaded with that field left empty, and the issue is logged
+- patient_mismatch: an observation or condition whose encounter belongs to another patient; the record is loaded with its patient link, encounter_id is left empty, and the mismatch is logged
+- changed_resource: a re-run found an existing id with different content; the stored row is not overwritten
