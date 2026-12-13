@@ -576,3 +576,19 @@ above. Fixes applied:
   ehr_api (.env and db.py), once their real passwords are set.
 - Later: a README (setup and run instructions) and a documented reset
   procedure (dropping the database and users to start fresh).
+
+## Users created and privileges verified (13/12/2026)
+
+- users.sql run as root; real passwords set with ALTER USER (stored
+  only in .env, which git ignores). Setting them also removed the
+  expired status.
+- .env now holds one set of credentials per user (admin, pipeline,
+  api). db.py's get_engine(role) connects as the chosen user, so each
+  part of the project uses its own rights.
+- Verified with pipeline/db.py: all three users connect, and MySQL
+  refuses every forbidden operation tested:
+  - ehr_api: UPDATE on patient, DELETE on comment, SELECT on
+    data_quality_issue
+  - ehr_pipeline: UPDATE and DELETE on observation, SELECT on comment
+- The tests use "WHERE 1 = 0", so no row could change even if a
+  privilege were wrongly granted.
