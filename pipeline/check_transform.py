@@ -23,7 +23,8 @@ rejected = Counter()
 issue_types = defaultdict(Counter)
 issue_examples = defaultdict(list)
 empty_values = defaultdict(Counter)  # per type: empty values per column
-value_types = Counter()              # observations per value shape
+value_types = Counter()              # observations per value shape4
+max_lengths = defaultdict(dict)      # per type: longest text value per column
 
 
 def record(rtype, file_name, row, issues):
@@ -38,6 +39,8 @@ def record(rtype, file_name, row, issues):
     for column, value in row.items():
         if value is None:
             empty_values[rtype][column] += 1
+        elif isinstance(value, str):
+            max_lengths[rtype][column] = max(max_lengths[rtype].get(column, 0), len(value))
 
 
 for f in sorted(DATA_DIR.glob("*.json")):
@@ -71,3 +74,6 @@ for rtype in [*TRANSFORMS, "Component"]:
         print(f"  {column}: {n}")
     if rtype == "Observation":
         print("Value types:", dict(value_types))
+    print("Longest text value per column:")
+    for column, length in sorted(max_lengths[rtype].items()):
+        print(f"  {column}: {length}")

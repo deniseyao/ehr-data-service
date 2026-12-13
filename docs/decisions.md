@@ -679,3 +679,13 @@ above. Fixes applied:
   records of all four types identical.
 - The pipeline now loads all four resource types: Patient, Encounter,
   Observation (with components), Condition.
+
+## Pre-run check: text lengths (13/12/2026)
+
+- Before the full run, check_transform.py measured the longest text
+  value of every column, so a "data too long" error could not stop
+  the run halfway.
+- Every value fits with a wide margin: labels at most 82 characters
+  (limit 512), code system URLs at most 58 (limit 255), ids always 36
+  (UUIDs, limit 64). The closest is value_type (16 of 20), a fixed
+  value chosen by the project.
