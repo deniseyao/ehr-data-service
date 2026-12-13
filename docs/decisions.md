@@ -867,3 +867,39 @@ above. Fixes applied:
   differently.
 - It now lives once in pipeline/timeutil.py, used by the pipeline
   and the API (like get_engine in pipeline/db.py).
+
+## Review after the API endpoints (14/12/2026)
+
+- Comment order in schema_draft.md updated: most recent first, as in
+  the API.
+- Test records created while testing the API remain in the database:
+  3 comments on patient 5cbc121b-... (Aaron, including a correction)
+  and 1 API patient (Maria Clara Santos). They are append-only and
+  are kept as test records; a reset before submission will be decided
+  once the reset procedure is documented.
+- SQL safety: request values always go through query parameters;
+  only column and table names from the code's own constants are
+  written into queries, never user input.
+
+## Patient identifiers: patient_id and MRN (14/12/2026)
+
+- patient_id is the unique identifier: it is the primary key (MySQL
+  refuses duplicates), every link between tables uses it, and every
+  API URL uses it. FHIR id for ingested patients, new UUID for
+  registered ones.
+- The MRN is the hospital's own number, used by staff (wristbands,
+  documents). It is displayed in the patient summary; nothing links
+  or searches by it.
+- MRN uniqueness is not enforced. An MRN is only unique within the
+  organization that issued it (FHIR identifier.system), which is not
+  stored, so a UNIQUE rule on the value alone could wrongly reject a
+  valid patient from another source.
+- In this data, every MRN is different: 1,180 patients with an MRN,
+  1,180 distinct values (checked in the database).
+
+## Limitations (patient registration)
+
+- No duplicate check: the same person can be registered twice
+  (identity vigilance is out of scope).
+- MRN uniqueness is not enforced (see "Patient identifiers").
+- language_code is limited in length but not validated as BCP-47.

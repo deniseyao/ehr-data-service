@@ -32,7 +32,7 @@
 | postal_code       | `address[use=home, else first].postalCode`                  | VARCHAR(20)  | Yes       | Same; missing for 287 patients                                                                    |
 | country           | `address[use=home, else first].country`                     | VARCHAR(10)  | Yes       | Same                                                                                              |
 | phone             | `telecom[system=phone, first].value`                        | VARCHAR(30)  | Yes       | Administrative contact data                                                                       |
-| mrn               | `identifier[type code=MR].value`                            | VARCHAR(64)  | Yes       | Identifier used by hospital staff; type matched on its code MR, not its label                     |
+| mrn               | `identifier[type code=MR].value`                            | VARCHAR(64)  | Yes       | Identifier used by hospital staff; type matched on its code MR; not unique (see decisions.md)     |
 | source            | (not from FHIR)                                             | VARCHAR(10)  | No        | `fhir` or `api`: origin of the row                                                                |
 | creator           | (not from FHIR)                                             | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
 | creator_role      | (not from FHIR)                                             | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
@@ -207,8 +207,9 @@ Database checks:
 - A corrected comment must belong to the same patient.
 - Content must not be empty or blank (NOT NULL does not reject "").
 - No endpoint updates or deletes a comment (append-only).
-- Comments are returned ordered by comment_datetime, then comment_id
-  (stable order when two comments share the same timestamp).
+- Comments are returned most recent first, ordered by comment_datetime,
+  then comment_id (stable order when two comments share the same
+  timestamp).
 
 ## Table: ingestion_run
 
