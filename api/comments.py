@@ -4,7 +4,6 @@ Comments are the only way to "update" a record. They can never be
 modified or deleted: there is no route for it, and the ehr_api database
 user has no UPDATE or DELETE right.
 """
-from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,6 +14,7 @@ from api.access import Caller, check_own_record, get_caller, require_roles
 from api.common import ERRORS_WITH_404, Limit, Offset, ensure_patient_exists
 from api.database import engine
 from api.types import UTCDateTime
+from pipeline.timeutil import now_utc
 
 router = APIRouter(prefix="/patients", tags=["Comments"])
 
@@ -84,12 +84,6 @@ REFERENCES = {
     "condition_id": ("patient_condition", "condition_id"),
     "corrects_comment_id": ("comment", "comment_id"),
 }
-
-
-def now_utc():
-    """Current time in UTC, without timezone, to the millisecond."""
-    dt = datetime.now(timezone.utc).replace(tzinfo=None)
-    return dt.replace(microsecond=(dt.microsecond // 1000) * 1000)
 
 
 # ---------------------------------------------------------------------

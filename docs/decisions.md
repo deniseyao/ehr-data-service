@@ -858,3 +858,12 @@ above. Fixes applied:
   ingestion_run_id empty.
 - All seven endpoints required by the brief now exist, plus
   GET /patients/{id}/conditions.
+
+## Cleanup: shared now_utc (14/12/2026)
+
+- now_utc existed in pipeline/ingest.py and api/comments.py
+  (patients.py borrowed the second). Identical today, but a change to
+  one copy could make the pipeline and the API record times
+  differently.
+- It now lives once in pipeline/timeutil.py, used by the pipeline
+  and the API (like get_engine in pipeline/db.py).

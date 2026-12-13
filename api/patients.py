@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 from api.access import Caller, check_own_record, get_caller, require_roles
-from api.comments import now_utc
+from pipeline.timeutil import now_utc
 from api.common import ERRORS
 from api.database import engine
 from api.types import UTCDateTime

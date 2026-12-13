@@ -9,7 +9,6 @@ Loads: Patient, Encounter, Observation (with components), Condition.
 import argparse
 import json
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import text
@@ -17,6 +16,7 @@ from sqlalchemy import text
 from db import get_engine
 from transform import (transform_components, transform_condition, transform_encounter,
                        transform_observation, transform_patient)
+from timeutil import now_utc
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
 SOURCE_NAME = "synthea_fhir_r4_sep2019"
@@ -27,12 +27,6 @@ PIPELINE_COLUMNS = {"source", "ingestion_run_id"}
 
 COMPONENT_COLUMNS = ["component_code", "component_system", "component_display",
                      "value_numeric", "value_unit", "value_unit_code", "value_unit_system"]
-
-
-def now_utc():
-    """Current time in UTC, without timezone, to the millisecond."""
-    dt = datetime.now(timezone.utc).replace(tzinfo=None)
-    return dt.replace(microsecond=(dt.microsecond // 1000) * 1000)
 
 
 def insert_row(conn, table, row):
