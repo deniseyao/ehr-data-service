@@ -32,7 +32,7 @@
 | postal_code       | `address[use=home, else first].postalCode`                  | VARCHAR(20)  | Yes       | Same; missing for 287 patients                                                                    |
 | country           | `address[use=home, else first].country`                     | VARCHAR(10)  | Yes       | Same                                                                                              |
 | phone             | `telecom[system=phone, first].value`                        | VARCHAR(30)  | Yes       | Administrative contact data                                                                       |
-| mrn               | `identifier[type=Medical Record Number].value`              | VARCHAR(64)  | Yes       | Identifier used by hospital staff                                                                 |
+| mrn               | `identifier[type code=MR].value`                            | VARCHAR(64)  | Yes       | Identifier used by hospital staff; type matched on its code MR, not its label                     |
 | source            | (not from FHIR)                                             | VARCHAR(10)  | No        | `fhir` or `api`: origin of the row                                                                |
 | creator           | (not from FHIR)                                             | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
 | creator_role      | (not from FHIR)                                             | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
@@ -257,4 +257,4 @@ Issue types:
 - unsupported_shape: a field in a shape the model does not support (e.g. effectivePeriod, deceasedBoolean); the record is loaded with that field left empty, and the issue is logged
 - patient_mismatch: an observation or condition whose encounter belongs to another patient; the record is loaded with its patient link, encounter_id is left empty, and the mismatch is logged
 - changed_resource: a re-run found an existing id with different content; the stored row is not overwritten
-- missing_reference: a record points to a patient or encounter that was rejected; if the patient is missing, the record is not loaded; if the encounter is missing, the record is loaded with encounter_id left empty
+- missing_reference: a record points to a patient or encounter that was rejected or not found, or its subject is not the file's patient; if its patient is missing or it belongs to another patient, the record is not loaded; if only its encounter is missing, the record is loaded with encounter_id left empty
