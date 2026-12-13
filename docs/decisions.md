@@ -689,3 +689,15 @@ above. Fixes applied:
   (limit 512), code system URLs at most 58 (limit 255), ids always 36
   (UUIDs, limit 64). The closest is value_type (16 of 20), a fixed
   value chosen by the project.
+
+## Full run (13/12/2026)
+
+- Run 9 by denise loaded all 1,180 files in 6 min 03 s, with no
+  rejected records and no data quality issues.
+- Stored totals match the exploration exactly: 1,180 patients,
+  46,868 encounters, 259,929 observations, 25,684 components,
+  8,766 conditions.
+- The 3 patients loaded by test run 1 were found identical and
+  skipped; they keep ingestion_run_id = 1, the other 1,177 have
+  ingestion_run_id = 9. Test runs 1 to 8 remain in ingestion_run as
+  a record of how the pipeline was developed and tested.
