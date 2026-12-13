@@ -6,7 +6,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from transform import (transform_components, transform_encounter,
+from transform import (transform_components, transform_condition, transform_encounter,
                        transform_observation, transform_patient)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
@@ -15,6 +15,7 @@ TRANSFORMS = {
     "Patient": transform_patient,
     "Encounter": transform_encounter,
     "Observation": transform_observation,
+    "Condition": transform_condition,
 }
 
 transformed = Counter()

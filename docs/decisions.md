@@ -666,3 +666,16 @@ above. Fixes applied:
 - Tested on 3 files: run 5 inserted 653 observations and 64
   components; run 6 found all 653 identical, so decimal values and
   components round-trip exactly between Python and MySQL.
+
+## Pipeline: conditions loaded, pipeline complete (13/12/2026)
+
+- Conditions are loaded last in each file transaction, with the same
+  checks as observations: subject must be the file's patient, and the
+  encounter link must point to a loaded encounter of that patient.
+- Transformation checked on all files: 8,766 conditions, none
+  rejected, no issues; abatement_datetime empty for exactly the 4,168
+  active conditions.
+- Tested on 3 files: run 7 inserted 18 conditions; run 8 found all
+  records of all four types identical.
+- The pipeline now loads all four resource types: Patient, Encounter,
+  Observation (with components), Condition.

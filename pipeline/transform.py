@@ -16,6 +16,8 @@ OBSERVATION_STATUSES = {
     "registered", "preliminary", "final", "amended", "corrected",
     "cancelled", "entered-in-error", "unknown",
 }
+CLINICAL_STATUSES = {"active", "recurrence", "relapse", "inactive", "remission", "resolved"}
+VERIFICATION_STATUSES = {"unconfirmed", "provisional", "differential", "confirmed", "refuted", "entered-in-error"}
 
 
 # ---------------------------------------------------------------------
@@ -332,6 +334,60 @@ def transform_components(resource, observation_id):
             issues.append(("unsupported_shape", f"component {code}: {shape} is not supported"))
         rows.append(row)
     return rows, issues
+
+# ---------------------------------------------------------------------
+# Condition
+# ---------------------------------------------------------------------
+
+def transform_condition(resource):
+    issues = []
+
+    patient_id = strip_reference(resource.get("subject", {}).get("reference"))
+    encounter_id = strip_reference(resource.get("encounter", {}).get("reference"))
+    code, code_system, code_display = first_coding(resource.get("code"))
+
+    # Statuses: code only (FHIR requires a single code system for each)
+    clinical_status = first_coding(resource.get("clinicalStatus"))[0]
+    if clinical_status and clinical_status not in CLINICAL_STATUSES:
+        issues.append(("unexpected_value", f'field clinicalStatus: unexpected value "{clinical_status}"'))
+    verification_status = first_coding(resource.get("verificationStatus"))[0]
+    if verification_status and verification_status not in VERIFICATION_STATUSES:
+        issues.append(("unexpected_value", f'field verificationStatus: unexpected value "{verification_status}"'))
+
+    # Dates: only the DateTime shapes are supported for onset and abatement
+    onset_datetime = to_utc(resource.get("onsetDateTime"), "onsetDateTime", issues)
+    abatement_datetime = to_utc(resource.get("abatementDateTime"), "abatementDateTime", issues)
+    for key in resource:
+        if (key.startswith("onset") and key != "onsetDateTime") or \
+           (key.startswith("abatement") and key != "abatementDateTime"):
+            issues.append(("unsupported_shape", f"field {key}: only the DateTime shape is supported"))
+    recorded_datetime = to_utc(resource.get("recordedDate"), "recordedDate", issues)
+
+    required = {
+        "id": resource.get("id"),
+        "subject": patient_id,
+        "code": code,
+        "code system": code_system,
+    }
+    missing = [name for name, v in required.items() if not v]
+    if missing:
+        issues.append(("rejected_missing_field", "missing field: " + ", ".join(missing)))
+        return None, issues
+
+    row = {
+        "condition_id": resource["id"],
+        "patient_id": patient_id,
+        "encounter_id": encounter_id,
+        "code": code,
+        "code_system": code_system,
+        "code_display": code_display,
+        "clinical_status": clinical_status,
+        "verification_status": verification_status,
+        "onset_datetime": onset_datetime,
+        "abatement_datetime": abatement_datetime,
+        "recorded_datetime": recorded_datetime,
+    }
+    return row, issues
 
 # ---------------------------------------------------------------------
 # Quick check: transform the Patient of the first 3 files (no database)

@@ -4,7 +4,7 @@ Usage:
     python pipeline/ingest.py --run-by <name> [--limit N]
 
 Rules: docs/pipeline_spec.md. Connects as ehr_pipeline (least privilege).
-Currently loads: Patient, Encounter, Observation (with components).
+Loads: Patient, Encounter, Observation (with components), Condition.
 """
 import argparse
 import json
@@ -15,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from db import get_engine
-from transform import (transform_components, transform_encounter,
+from transform import (transform_components, transform_condition, transform_encounter,
                        transform_observation, transform_patient)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
@@ -198,6 +198,23 @@ def process_file(conn, file_name, bundle, run_id, stats, issues):
 
         row["ingestion_run_id"] = run_id
         store_observation(conn, row, components, add_issue, stats)
+
+    # --- Conditions
+    for resource in (r for r in resources if r["resourceType"] == "Condition"):
+        row, condition_issues = transform_condition(resource)
+        for issue_type, details in condition_issues:
+            add_issue("Condition", resource.get("id"), issue_type, details)
+        if row is None:
+            stats["patient_condition: rejected"] += 1
+            continue
+        if row["patient_id"] != patient_id:
+            add_issue("Condition", row["condition_id"], "missing_reference",
+                      f"subject {row['patient_id']} is not this file's patient {patient_id}")
+            stats["patient_condition: rejected"] += 1
+            continue
+        check_encounter_link(conn, row, valid_encounters, "Condition", "condition_id", add_issue)
+        row["ingestion_run_id"] = run_id
+        store_row(conn, "patient_condition", "condition_id", row, "Condition", add_issue, stats)
 
 
 def log_issues(engine, run_id, issues):
