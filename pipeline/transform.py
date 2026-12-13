@@ -12,6 +12,10 @@ ENCOUNTER_STATUSES = {
     "planned", "arrived", "triaged", "in-progress", "onleave",
     "finished", "cancelled", "entered-in-error", "unknown",
 }
+OBSERVATION_STATUSES = {
+    "registered", "preliminary", "final", "amended", "corrected",
+    "cancelled", "entered-in-error", "unknown",
+}
 
 
 # ---------------------------------------------------------------------
@@ -202,6 +206,132 @@ def transform_encounter(resource):
         "discharge_display": discharge_display,
     }
     return row, issues
+
+# ---------------------------------------------------------------------
+# Observation
+# ---------------------------------------------------------------------
+
+def transform_observation(resource):
+    issues = []
+
+    patient_id = strip_reference(resource.get("subject", {}).get("reference"))
+    encounter_id = strip_reference(resource.get("encounter", {}).get("reference"))
+
+    status = resource.get("status")
+    if status and status not in OBSERVATION_STATUSES:
+        issues.append(("unexpected_value", f'field status: unexpected value "{status}"'))
+
+    categories = resource.get("category", [])
+    category_code, category_system, category_display = first_coding(categories[0] if categories else None)
+    code, code_system, code_display = first_coding(resource.get("code"))
+
+    # When: only effectiveDateTime is supported
+    effective_datetime = to_utc(resource.get("effectiveDateTime"), "effectiveDateTime", issues)
+    for key in resource:
+        if key.startswith("effective") and key != "effectiveDateTime":
+            issues.append(("unsupported_shape", f"field {key}: only effectiveDateTime is supported"))
+    issued_datetime = to_utc(resource.get("issued"), "issued", issues)
+
+    # Value: one shape per observation, in this order
+    value = {
+        "value_type": None,
+        "value_numeric": None, "value_unit": None,
+        "value_unit_code": None, "value_unit_system": None,
+        "value_code": None, "value_system": None, "value_display": None,
+        "value_string": None,
+    }
+    if "valueQuantity" in resource:
+        quantity = resource["valueQuantity"]
+        number = quantity.get("value")
+        value.update({
+            "value_type": "quantity",
+            "value_numeric": float(number) if number is not None else None,
+            "value_unit": quantity.get("unit"),
+            "value_unit_code": quantity.get("code"),
+            "value_unit_system": quantity.get("system"),
+        })
+    elif "valueCodeableConcept" in resource:
+        v_code, v_system, v_display = first_coding(resource["valueCodeableConcept"])
+        value.update({"value_type": "codeable_concept", "value_code": v_code,
+                      "value_system": v_system, "value_display": v_display})
+    elif "valueString" in resource:
+        value.update({"value_type": "string", "value_string": resource["valueString"]})
+    elif "component" in resource:
+        value["value_type"] = "component"
+    else:
+        value["value_type"] = "other"
+        value_keys = [k for k in resource if k.startswith("value")]
+        shape = ", ".join(value_keys) if value_keys else "no value"
+        issues.append(("unsupported_shape", f"value: {shape} is not supported"))
+
+    required = {
+        "id": resource.get("id"),
+        "subject": patient_id,
+        "status": status,
+        "code": code,
+        "code system": code_system,
+    }
+    missing = [name for name, v in required.items() if not v]
+    if missing:
+        issues.append(("rejected_missing_field", "missing field: " + ", ".join(missing)))
+        return None, issues
+
+    row = {
+        "observation_id": resource["id"],
+        "patient_id": patient_id,
+        "encounter_id": encounter_id,
+        "status": status,
+        "category_code": category_code,
+        "category_system": category_system,
+        "category_display": category_display,
+        "code": code,
+        "code_system": code_system,
+        "code_display": code_display,
+        "effective_datetime": effective_datetime,
+        "issued_datetime": issued_datetime,
+        **value,
+    }
+    return row, issues
+
+
+def transform_components(resource, observation_id):
+    """Components of one observation -> (rows, issues)."""
+    rows, issues = [], []
+    seen_codes = set()
+    for component in resource.get("component", []):
+        code, system, display = first_coding(component.get("code"))
+        if not code or not system:
+            issues.append(("rejected_missing_field", "component: missing code or code system"))
+            continue
+        if code in seen_codes:
+            # The primary key (observation_id, component_code) needs unique codes
+            issues.append(("unexpected_value", f"component {code}: appears twice, second one not loaded"))
+            continue
+        seen_codes.add(code)
+
+        row = {
+            "observation_id": observation_id,
+            "component_code": code,
+            "component_system": system,
+            "component_display": display,
+            "value_numeric": None, "value_unit": None,
+            "value_unit_code": None, "value_unit_system": None,
+        }
+        if "valueQuantity" in component:
+            quantity = component["valueQuantity"]
+            number = quantity.get("value")
+            row.update({
+                "value_numeric": float(number) if number is not None else None,
+                "value_unit": quantity.get("unit"),
+                "value_unit_code": quantity.get("code"),
+                "value_unit_system": quantity.get("system"),
+            })
+        else:
+            value_keys = [k for k in component if k.startswith("value")]
+            shape = ", ".join(value_keys) if value_keys else "no value"
+            issues.append(("unsupported_shape", f"component {code}: {shape} is not supported"))
+        rows.append(row)
+    return rows, issues
 
 # ---------------------------------------------------------------------
 # Quick check: transform the Patient of the first 3 files (no database)
