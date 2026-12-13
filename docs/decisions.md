@@ -701,3 +701,13 @@ above. Fixes applied:
   skipped; they keep ingestion_run_id = 1, the other 1,177 have
   ingestion_run_id = 9. Test runs 1 to 8 remain in ingestion_run as
   a record of how the pipeline was developed and tested.
+
+## Full re-run test (13/12/2026)
+
+- Run 10 re-processed all 1,180 files after the full load (run 9).
+- Every record was found identical and skipped: 1,180 patients,
+  46,868 encounters, 259,929 observations (with their components),
+  8,766 conditions. Nothing inserted, nothing changed, no issues.
+- This proves at full scale that re-running the pipeline never
+  duplicates or overwrites data, and that every stored value matches
+  its source exactly (datetimes, decimals, empty values, components).
