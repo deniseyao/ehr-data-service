@@ -449,6 +449,9 @@ above. Fixes applied:
 - Extends the earlier comment-only rule to the whole database, since
   the brief forbids any endpoint from modifying or deleting clinical
   data. The pipeline loads data as ehr_admin.
+- Superseded on 13/12/2026 by "Database users: least privilege":
+  SELECT is granted table by table (not on all tables), and the
+  pipeline loads data as ehr_pipeline, not ehr_admin.
 
 ## Limitations (versioning)
 
@@ -463,8 +466,8 @@ above. Fixes applied:
 - CHECK list extended to the new project-defined lists: run_by_role,
   ingestion_run status, issue_type.
 - The pipeline updates its own ingestion_run row at the end of a run
-  (status, finished_datetime). This is the only UPDATE in the system;
-  it concerns operational metadata, never clinical data.
+  (status, finished_datetime, files_read). This is the only UPDATE in
+  the system; it concerns operational metadata, never clinical data.
 - New CHECK on patient: every row is traceable by its origin.
   source = 'fhir' requires ingestion_run_id; source = 'api' requires
   creator, creator_role and creation_datetime.
@@ -516,6 +519,9 @@ above. Fixes applied:
 - schema.sql creates tables only. The API user (SELECT on all tables,
   INSERT only on patient and comment) is created in a separate
   users.sql, run once by root, since ehr_admin cannot create users.
+- Superseded on 13/12/2026 by "Database users: least privilege":
+  the API's SELECT is granted table by table, and a separate
+  ehr_pipeline user was added.
 
 ## Tables created (13/12/2026)
 
@@ -536,8 +542,9 @@ above. Fixes applied:
   - ehr_api: SELECT on the clinical tables and comment; INSERT on
     patient and comment only; no UPDATE or DELETE; no access to the
     pipeline tables.
-- Grants are table by table, not on ehr._: ehr._ would also cover any
-  future table (e.g. a Phase 2 extract) without a deliberate decision.
+- Grants are table by table, not on `ehr.*`: `ehr.*` would also cover
+  any future table (e.g. a Phase 2 extract) without a deliberate
+  decision.
 - The pipeline's "never overwrite, never delete" rule is now enforced
   by the database as well as by its code (two levels, as for the API).
 - Column-level INSERT on patient for ehr_api excludes
@@ -554,3 +561,18 @@ above. Fixes applied:
 - Users accept local connections only ('localhost'). The Docker
   deployment (Step 3) needs its own version: containers connect from
   another host.
+
+## Full re-check before creating users (13/12/2026)
+
+- Database default collation changed from utf8mb4_unicode_ci to
+  utf8mb4_bin, matching the tables: a future table created without
+  an explicit collation would otherwise get unicode_ci, and a foreign
+  key between it and an existing table would fail.
+- requirements.txt added: records the exact package versions, so the
+  environment can be recreated (by others, and by Docker in Step 3).
+- Outdated statements about "SELECT on all tables" and "pipeline as
+  ehr_admin" now point to "Database users: least privilege".
+- Still to do: connect the pipeline as ehr_pipeline and the API as
+  ehr_api (.env and db.py), once their real passwords are set.
+- Later: a README (setup and run instructions) and a documented reset
+  procedure (dropping the database and users to start fresh).

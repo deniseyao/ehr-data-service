@@ -11,7 +11,7 @@
 - Lists: selected by meaning where possible (name by use, phone by system, address by use, MRN by type); otherwise the first entry is taken, and the limitation is documented.
 - Database users (least privilege, see pipeline/users.sql): ehr_admin only sets up the schema. ehr_pipeline loads data: SELECT and INSERT on the pipeline and clinical tables, UPDATE only on three columns of ingestion_run, no access to comments. ehr_api serves the API: SELECT on the clinical tables and comments, INSERT on patient (every column except ingestion_run_id) and comment (every column except comment_id). No UPDATE or DELETE on clinical data for any of them, so even a bug in the code cannot change it.
 - Ingestion traceability: every ingested row records the pipeline run that loaded it (ingestion_run_id). On a re-run, an existing row is never overwritten: identical rows are skipped, and rows whose content changed are logged in data_quality_issue for review.
-- Only one UPDATE exists in the system: the pipeline closes its own ingestion_run row (status and finished_datetime) at the end of a run. This is operational metadata about the pipeline, not clinical data; clinical rows are never updated.
+- Only one UPDATE exists in the system: the pipeline closes its own ingestion_run row (status, finished_datetime and files_read) at the end of a run. This is operational metadata about the pipeline, not clinical data; clinical rows are never updated.
 
 ## Table: patient
 
@@ -208,7 +208,7 @@ Database checks:
 - Content must not be empty or blank (NOT NULL does not reject "").
 - No endpoint updates or deletes a comment (append-only).
 - Comments are returned ordered by comment_datetime, then comment_id
-  (stable order when two comments share the same second).
+  (stable order when two comments share the same timestamp).
 
 ## Table: ingestion_run
 
