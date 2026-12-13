@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 
-from api import patients
+from api import clinical, patients
 from api.access import Caller, get_caller
 from api.database import engine
 
@@ -27,6 +27,7 @@ app = FastAPI(
 )
 
 app.include_router(patients.router)
+app.include_router(clinical.router)
 
 
 @app.get(

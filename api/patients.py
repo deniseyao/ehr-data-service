@@ -7,16 +7,11 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from api.access import Caller, check_own_record, get_caller, require_roles
+from api.common import ERRORS
 from api.database import engine
 from api.types import UTCDateTime
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
-
-# Error responses shown in /docs
-ERRORS = {
-    401: {"description": "Missing X-User-Id or X-User-Role header, or unknown role"},
-    403: {"description": "Role not allowed, or a patient asking for another patient's record"},
-}
 
 
 # ---------------------------------------------------------------------

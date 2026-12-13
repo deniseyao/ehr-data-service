@@ -771,3 +771,26 @@ above. Fixes applied:
 - Every datetime the API returns is now marked as UTC with the
   standard ISO 8601 suffix Z (e.g. "1965-11-15T11:22:41Z"), through a
   shared UTCDateTime type in api/types.py.
+
+## API: clinical data endpoints (13/12/2026)
+
+- GET /patients/{id}/encounters, /observations and /conditions,
+  allowed for clinician, data_manager and patient (own record only).
+  Ownership is checked before existence (403 before 404), as for the
+  summary.
+- Paginated (limit, offset) and ordered most recent first.
+- /observations?code= matches the observation code or any component
+  code; each observation is returned with its components, fetched in
+  one query per page.
+- Query columns are derived from the response models, so each query
+  selects exactly what its response returns.
+- Shared pieces (error descriptions, existence check, pagination
+  parameters) live in api/common.py.
+- Tested on Aaron's record: 21 encounters, most recent first; height
+  readings via ?code=8302-2; ?code=8480-6 (systolic) returns his
+  blood pressure readings with both components, values matching the
+  source file; 10 conditions, active and resolved; same result for
+  the patient himself; 403 for another patient's record; 404 for an
+  unknown id.
+- Times converted across daylight saving time (-04:00 in summer,
+  -05:00 in winter) all come out as the same UTC time, as they should.
