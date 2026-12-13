@@ -650,3 +650,19 @@ above. Fixes applied:
 - Tested on 3 files: run 3 inserted 65 encounters; run 4 found all 65
   identical. Their datetimes (UTC conversion, millisecond rounding)
   match exactly between storing and comparing.
+
+## Pipeline: observations loaded (13/12/2026)
+
+- Observations are loaded after the encounters, in the same file
+  transaction, with their components.
+- An observation and its components are compared together, as a set:
+  if the observation or any component differs, the whole observation
+  is logged as changed_resource and nothing is overwritten.
+- Encounter link checks: a link to another patient's encounter is
+  emptied and logged as patient_mismatch; a link to a rejected or
+  unknown encounter is emptied and logged as missing_reference.
+- The "subject is not the file's patient" rule now applies to
+  observations (and will apply to conditions) as well as encounters.
+- Tested on 3 files: run 5 inserted 653 observations and 64
+  components; run 6 found all 653 identical, so decimal values and
+  components round-trip exactly between Python and MySQL.

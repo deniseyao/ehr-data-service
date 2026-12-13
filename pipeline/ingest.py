@@ -4,7 +4,7 @@ Usage:
     python pipeline/ingest.py --run-by <name> [--limit N]
 
 Rules: docs/pipeline_spec.md. Connects as ehr_pipeline (least privilege).
-Currently loads: Patient, Encounter.
+Currently loads: Patient, Encounter, Observation (with components).
 """
 import argparse
 import json
@@ -15,7 +15,8 @@ from pathlib import Path
 from sqlalchemy import text
 
 from db import get_engine
-from transform import transform_encounter, transform_patient
+from transform import (transform_components, transform_encounter,
+                       transform_observation, transform_patient)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
 SOURCE_NAME = "synthea_fhir_r4_sep2019"
@@ -23,6 +24,9 @@ DEPENDENT_TYPES = {"Encounter", "Observation", "Condition"}
 
 # Columns never compared on re-runs: they always differ between runs
 PIPELINE_COLUMNS = {"source", "ingestion_run_id"}
+
+COMPONENT_COLUMNS = ["component_code", "component_system", "component_display",
+                     "value_numeric", "value_unit", "value_unit_code", "value_unit_system"]
 
 
 def now_utc():
@@ -64,6 +68,56 @@ def store_row(conn, table, key_column, row, resource_type, add_issue, stats):
         add_issue(resource_type, row[key_column], "changed_resource",
                   "changed fields: " + "; ".join(differences))
         stats[f"{table}: changed (logged, not overwritten)"] += 1
+
+
+def store_observation(conn, row, components, add_issue, stats):
+    """Like store_row, but the observation and its components are compared
+    together, as a set: if anything differs, nothing is overwritten."""
+    differences = find_differences(conn, "observation", "observation_id", row)
+    if differences is None:
+        insert_row(conn, "observation", row)
+        for component in components:
+            insert_row(conn, "observation_component", component)
+        stats["observation: inserted"] += 1
+        stats["observation_component: inserted"] += len(components)
+        return
+
+    # Compare components, matched by their code
+    stored = conn.execute(
+        text(f"SELECT {', '.join(COMPONENT_COLUMNS)} FROM observation_component "
+             "WHERE observation_id = :key"),
+        {"key": row["observation_id"]},
+    ).mappings().all()
+    stored_by_code = {c["component_code"]: dict(c) for c in stored}
+    incoming_by_code = {c["component_code"]: {k: c[k] for k in COMPONENT_COLUMNS} for c in components}
+    for code in sorted(set(stored_by_code) | set(incoming_by_code)):
+        if stored_by_code.get(code) != incoming_by_code.get(code):
+            differences.append(f"component {code} differs")
+
+    if not differences:
+        stats["observation: identical (skipped)"] += 1
+    else:
+        add_issue("Observation", row["observation_id"], "changed_resource",
+                  "changed fields: " + "; ".join(differences))
+        stats["observation: changed (logged, not overwritten)"] += 1
+
+
+def check_encounter_link(conn, row, valid_encounters, resource_type, id_column, add_issue):
+    """Keep the encounter link only if it points to a loaded encounter of the
+    same patient; otherwise empty it and log why."""
+    encounter_id = row["encounter_id"]
+    if encounter_id is None or encounter_id in valid_encounters:
+        return
+    owner = conn.execute(
+        text("SELECT patient_id FROM encounter WHERE encounter_id = :id"), {"id": encounter_id}
+    ).scalar()
+    if owner is not None and owner != row["patient_id"]:
+        add_issue(resource_type, row[id_column], "patient_mismatch",
+                  f"encounter {encounter_id} belongs to patient {owner}; encounter_id left empty")
+    else:
+        add_issue(resource_type, row[id_column], "missing_reference",
+                  f"encounter {encounter_id} was rejected or not found; encounter_id left empty")
+    row["encounter_id"] = None
 
 
 def process_file(conn, file_name, bundle, run_id, stats, issues):
@@ -122,6 +176,28 @@ def process_file(conn, file_name, bundle, run_id, stats, issues):
         row["ingestion_run_id"] = run_id
         store_row(conn, "encounter", "encounter_id", row, "Encounter", add_issue, stats)
         valid_encounters.add(row["encounter_id"])
+
+    # --- Observations (with their components)
+    for resource in (r for r in resources if r["resourceType"] == "Observation"):
+        row, observation_issues = transform_observation(resource)
+        for issue_type, details in observation_issues:
+            add_issue("Observation", resource.get("id"), issue_type, details)
+        if row is None:
+            stats["observation: rejected"] += 1
+            continue
+        if row["patient_id"] != patient_id:
+            add_issue("Observation", row["observation_id"], "missing_reference",
+                      f"subject {row['patient_id']} is not this file's patient {patient_id}")
+            stats["observation: rejected"] += 1
+            continue
+        check_encounter_link(conn, row, valid_encounters, "Observation", "observation_id", add_issue)
+
+        components, component_issues = transform_components(resource, row["observation_id"])
+        for issue_type, details in component_issues:
+            add_issue("Observation", row["observation_id"], issue_type, details)
+
+        row["ingestion_run_id"] = run_id
+        store_observation(conn, row, components, add_issue, stats)
 
 
 def log_issues(engine, run_id, issues):
