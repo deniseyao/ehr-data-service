@@ -516,3 +516,12 @@ above. Fixes applied:
 - schema.sql creates tables only. The API user (SELECT on all tables,
   INSERT only on patient and comment) is created in a separate
   users.sql, run once by root, since ehr_admin cannot create users.
+
+## Tables created (13/12/2026)
+
+- schema.sql run as ehr_admin on the empty ehr database: 8 tables
+  and 9 CHECK constraints created.
+- MySQL accepted the two CHECKs on foreign key columns
+  (chk_comment_single_target, chk_patient_traceability). This is
+  allowed because no foreign key has a cascading action. Both rules
+  are therefore enforced at database level as well as in the API.

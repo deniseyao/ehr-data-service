@@ -195,8 +195,8 @@ Database checks:
 
 - author_role IN ('clinician', 'patient', 'data_manager', 'data_analyst')
 - At most one of encounter_id, observation_id, condition_id is filled
-  (to test when creating the table: if MySQL refuses CHECK on foreign
-  key columns, this rule stays in the API only)
+  (accepted by MySQL: CHECK on foreign key columns is allowed because
+  the keys have no cascading action)
 
 ### Rules enforced by the API
 
