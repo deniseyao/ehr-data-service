@@ -794,3 +794,38 @@ above. Fixes applied:
   unknown id.
 - Times converted across daylight saving time (-04:00 in summer,
   -05:00 in winter) all come out as the same UTC time, as they should.
+
+## API: comment endpoints (13/12/2026)
+
+- GET /patients/{id}/comments (clinician, data_manager, patient for
+  own record) and POST /patients/{id}/comments (clinician only).
+- The client sends only the content and optional references. The
+  server sets author and author_role from the headers,
+  comment_datetime from its clock (UTC), and comment_id from the
+  database. Extra fields (e.g. author, comment_datetime) are refused,
+  so a comment can never be backdated or attributed to someone else.
+- 422 for: blank content, more than one reference, unknown fields,
+  and a reference (encounter, observation, condition or corrected
+  comment) not found for this patient. "Does not exist" and "belongs
+  to another patient" share one message, so nothing is revealed about
+  other records.
+- A successful POST returns 201 Created with the stored comment.
+- Comments are listed most recent first (comment_datetime, then
+  comment_id), like the clinical data. This settles the direction
+  left open in "Carried forward".
+- 422 bodies come in two shapes: a list with field locations for
+  FastAPI's own validation errors, a single message for checks done
+  in the code. Both are standard FastAPI behaviour.
+- Tested: 201 for a general comment, a comment on an observation and
+  a correction; 403 for a patient posting; 422 for blank content,
+  two references, an unknown observation and an extra author field;
+  200 for the patient reading his comments, most recent first. The
+  corrected comment stays unchanged next to its correction
+  (append-only).
+
+## API: data_analyst role (13/12/2026)
+
+- The API accepts clinician, patient and data_manager only; a request
+  with the data_analyst role gets 401 (unknown role). The analyst
+  belongs to Phase 2 (anonymized data) and will be added then, with
+  its own access rules.
