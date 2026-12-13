@@ -35,6 +35,7 @@ def get_engine(role):
         host=os.getenv("DB_HOST"),
         port=int(os.getenv("DB_PORT")),
         database=os.getenv("DB_NAME"),
+        query={"charset": "utf8mb4"},
     )
     return create_engine(url)
 

@@ -247,7 +247,7 @@ Index: (run_id, issue_type), to review the issues of a run by kind.
 
 Database checks:
 
-- issue_type IN ('parse_error', 'rejected_missing_field', 'unexpected_value', 'unsupported_shape', 'patient_mismatch', 'changed_resource')
+- issue_type IN ('parse_error', 'rejected_missing_field', 'unexpected_value', 'unsupported_shape', 'patient_mismatch', 'changed_resource', 'missing_reference')
 
 Issue types:
 
@@ -257,3 +257,4 @@ Issue types:
 - unsupported_shape: a field in a shape the model does not support (e.g. effectivePeriod, deceasedBoolean); the record is loaded with that field left empty, and the issue is logged
 - patient_mismatch: an observation or condition whose encounter belongs to another patient; the record is loaded with its patient link, encounter_id is left empty, and the mismatch is logged
 - changed_resource: a re-run found an existing id with different content; the stored row is not overwritten
+- missing_reference: a record points to a patient or encounter that was rejected; if the patient is missing, the record is not loaded; if the encounter is missing, the record is loaded with encounter_id left empty

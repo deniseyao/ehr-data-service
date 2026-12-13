@@ -40,7 +40,8 @@ CREATE TABLE data_quality_issue (
     CONSTRAINT fk_issue_run FOREIGN KEY (run_id) REFERENCES ingestion_run (run_id),
     CONSTRAINT chk_issue_type CHECK (issue_type IN (
         'parse_error', 'rejected_missing_field', 'unexpected_value',
-        'unsupported_shape', 'patient_mismatch', 'changed_resource'
+        'unsupported_shape', 'patient_mismatch', 'changed_resource',
+        'missing_reference'
     )),
     INDEX idx_issue_run_type (run_id, issue_type)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

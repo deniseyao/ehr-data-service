@@ -592,3 +592,27 @@ above. Fixes applied:
   - ehr_pipeline: UPDATE and DELETE on observation, SELECT on comment
 - The tests use "WHERE 1 = 0", so no row could change even if a
   privilege were wrongly granted.
+
+## Pre-pipeline review (14/12/2026)
+
+### New issue type: missing_reference
+
+- A record pointing to a rejected patient cannot be loaded (foreign
+  key). A record pointing to a rejected encounter keeps its valid
+  patient link and is loaded with encounter_id left empty.
+- Both cases are logged as missing_reference. The CHECK on
+  data_quality_issue.issue_type was extended (in schema.sql and in
+  the existing database with ALTER TABLE).
+
+### Character set of connections
+
+- mysql.exe uses the Windows console's character set (cp850) unless
+  told otherwise: the extended CHECK was recorded with cp850 literals.
+  Harmless for ASCII values, but text with accents or non-Latin
+  characters typed through mysql.exe could be stored wrongly.
+- From now on, mysql.exe is started with
+  --default-character-set=utf8mb4.
+- db.py sets charset=utf8mb4 explicitly on every connection, so the
+  pipeline and the API never depend on a driver default.
+- The existing CHECK constraints (probably also recorded as cp850)
+  were kept: all their values are ASCII and behave identically.
