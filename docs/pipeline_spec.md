@@ -8,11 +8,12 @@ Design reasons are in decisions.md.
 ## 1. Running the pipeline
 
 ```
-python pipeline/ingest.py --run-by <name>
+python pipeline/ingest.py --run-by <name> [--limit N]
 ```
 
 - `--run-by` (required): who runs the pipeline. The role is always
   `data_manager`: running the pipeline is that role's job in the brief.
+- `--limit N` (optional): process only the first N files, for testing.
 - Data folder: `data/fhir/` (all `*.json` files).
 - Database user: `ehr_pipeline` (least privilege: SELECT and INSERT,
   no UPDATE or DELETE on clinical data).
@@ -35,6 +36,8 @@ table, rows skipped as identical, and issues per type.
 - Each file is processed in **one transaction**: either all its records are
   committed, or none are. A partial patient can never appear.
 - A file that cannot be read as JSON is logged as `parse_error` and skipped.
+- A file that does not contain exactly one Patient resource is logged as
+  `rejected_missing_field` and not loaded.
 - Resources are processed in dependency order: Patient, Encounter,
   Observation (with its components), Condition.
 - All other resource types (Claim, ExplanationOfBenefit, Practitioner,
@@ -46,6 +49,10 @@ table, rows skipped as identical, and issues per type.
   (`urn:uuid:5cbc121b-...` becomes `5cbc121b-...`).
 - **Datetimes:** parsed with their timezone offset, converted to UTC,
   rounded to milliseconds, stored without timezone (`DATETIME(3)`).
+  A datetime without an offset is read as UTC and logged as
+  `unexpected_value`. An unreadable date or datetime leaves the field
+  empty and is logged as `unexpected_value`; if the field is required,
+  the record is then rejected.
   **(new)** A datetime without an offset is read as UTC and logged as
   `unexpected_value`.
 - **Dates without time** (`birthDate`): stored as `DATE`, no conversion.
@@ -68,7 +75,7 @@ Column mappings are in schema_draft.md. Additional rules:
 - Address: the entry with `use = home`, otherwise the first; `line` entries
   joined with a space.
 - Phone: the first `telecom` entry with `system = phone`.
-- MRN: **(new)** the `identifier` whose type has the code `MR` (system
+- MRN: the `identifier` whose type has the code `MR` (system
   `http://terminology.hl7.org/CodeSystem/v2-0203`), matched on the code
   rather than the label "Medical Record Number".
 - Language: `communication[0].language.coding[0].code`.
@@ -77,11 +84,13 @@ Column mappings are in schema_draft.md. Additional rules:
 
 - `value_type`, checked in this order:
   `valueQuantity` -> quantity; `valueCodeableConcept` -> codeable_concept;
-  `valueString` -> string; `component` -> component; any other `value[x]`
-  -> other (logged as `unsupported_shape`).
+  `valueString` -> string; `component` -> component; any other `value[x]`,
+  or no value at all -> other (logged as `unsupported_shape`).
 - Components: one `observation_component` row each, linked by
   `observation_id`. Only `valueQuantity` is supported in components; any
-  other value shape is logged as `unsupported_shape`.
+  other value shape is logged as `unsupported_shape`. A component code
+  appearing twice in one observation is loaded once; the second is logged
+  as `unexpected_value` (the primary key needs unique codes).
 
 ## 6. Validation
 
