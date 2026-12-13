@@ -4,7 +4,7 @@ Usage:
     python pipeline/ingest.py --run-by <name> [--limit N]
 
 Rules: docs/pipeline_spec.md. Connects as ehr_pipeline (least privilege).
-Currently loads: Patient.
+Currently loads: Patient, Encounter.
 """
 import argparse
 import json
@@ -15,11 +15,14 @@ from pathlib import Path
 from sqlalchemy import text
 
 from db import get_engine
-from transform import transform_patient
+from transform import transform_encounter, transform_patient
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
 SOURCE_NAME = "synthea_fhir_r4_sep2019"
 DEPENDENT_TYPES = {"Encounter", "Observation", "Condition"}
+
+# Columns never compared on re-runs: they always differ between runs
+PIPELINE_COLUMNS = {"source", "ingestion_run_id"}
 
 
 def now_utc():
@@ -34,11 +37,11 @@ def insert_row(conn, table, row):
     conn.execute(text(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})"), row)
 
 
-def find_differences(conn, table, key_column, row, ignore):
+def find_differences(conn, table, key_column, row):
     """Compare an incoming row with the stored one.
     Returns None if no stored row exists, otherwise the list of differences
-    (empty list = identical). Columns in `ignore` are not compared."""
-    columns = [c for c in row if c not in ignore]
+    (empty list = identical). Pipeline columns are not compared."""
+    columns = [c for c in row if c not in PIPELINE_COLUMNS]
     stored = conn.execute(
         text(f"SELECT {', '.join(columns)} FROM {table} WHERE {key_column} = :key"),
         {"key": row[key_column]},
@@ -46,6 +49,21 @@ def find_differences(conn, table, key_column, row, ignore):
     if stored is None:
         return None
     return [f"{c} ({stored[c]!r} -> {row[c]!r})" for c in columns if stored[c] != row[c]]
+
+
+def store_row(conn, table, key_column, row, resource_type, add_issue, stats):
+    """Insert a new row, skip an identical one, or log a changed one.
+    Never overwrites a stored row (legal record)."""
+    differences = find_differences(conn, table, key_column, row)
+    if differences is None:
+        insert_row(conn, table, row)
+        stats[f"{table}: inserted"] += 1
+    elif not differences:
+        stats[f"{table}: identical (skipped)"] += 1
+    else:
+        add_issue(resource_type, row[key_column], "changed_resource",
+                  "changed fields: " + "; ".join(differences))
+        stats[f"{table}: changed (logged, not overwritten)"] += 1
 
 
 def process_file(conn, file_name, bundle, run_id, stats, issues):
@@ -79,21 +97,31 @@ def process_file(conn, file_name, bundle, run_id, stats, issues):
         dependents = sum(1 for r in resources if r["resourceType"] in DEPENDENT_TYPES)
         add_issue("Patient", patient.get("id"), "missing_reference",
                   f"patient rejected: {dependents} dependent records not loaded")
-        stats["patients rejected"] += 1
+        stats["patient: rejected"] += 1
         return
 
+    patient_id = row["patient_id"]
     row["ingestion_run_id"] = run_id
-    differences = find_differences(conn, "patient", "patient_id", row,
-                                   ignore={"source", "ingestion_run_id"})
-    if differences is None:
-        insert_row(conn, "patient", row)
-        stats["patients inserted"] += 1
-    elif not differences:
-        stats["patients identical (skipped)"] += 1
-    else:
-        add_issue("Patient", row["patient_id"], "changed_resource",
-                  "changed fields: " + "; ".join(differences))
-        stats["patients changed (logged, not overwritten)"] += 1
+    store_row(conn, "patient", "patient_id", row, "Patient", add_issue, stats)
+
+    # --- Encounters
+    valid_encounters = set()  # encounters observations and conditions may point to
+    for resource in (r for r in resources if r["resourceType"] == "Encounter"):
+        row, encounter_issues = transform_encounter(resource)
+        for issue_type, details in encounter_issues:
+            add_issue("Encounter", resource.get("id"), issue_type, details)
+        if row is None:
+            stats["encounter: rejected"] += 1
+            continue
+        if row["patient_id"] != patient_id:
+            # One patient per file: an encounter of another patient is an anomaly
+            add_issue("Encounter", row["encounter_id"], "missing_reference",
+                      f"subject {row['patient_id']} is not this file's patient {patient_id}")
+            stats["encounter: rejected"] += 1
+            continue
+        row["ingestion_run_id"] = run_id
+        store_row(conn, "encounter", "encounter_id", row, "Encounter", add_issue, stats)
+        valid_encounters.add(row["encounter_id"])
 
 
 def log_issues(engine, run_id, issues):

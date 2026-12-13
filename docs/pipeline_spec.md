@@ -120,11 +120,15 @@ From the FHIR R4 value sets:
 - **Patient rejected:** the whole file is not loaded (every other record
   points to that patient). Logged: the patient's issue, plus one
   `missing_reference` issue with the number of dependent records skipped.
+- **Encounter whose subject is not the file's patient:** rejected (each
+  file holds one patient, so this is an anomaly) and logged as
+  `missing_reference`.
 - **Encounter rejected or not found:** observations and conditions pointing
   to it are loaded with `encounter_id` empty; each is logged as
   `missing_reference`.
-- **Encounter belongs to another patient:** the record is loaded with its
-  patient link and `encounter_id` empty; logged as `patient_mismatch`.
+- **Observation or condition pointing to another patient's encounter:**
+  the record is loaded with its patient link and `encounter_id` empty;
+  logged as `patient_mismatch`.
 
 ## 7. Re-runs and change detection
 

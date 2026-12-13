@@ -637,3 +637,16 @@ above. Fixes applied:
   false changes, although ingestion_run_id differs between runs).
 - Each patient keeps the ingestion_run_id of the run that loaded it
   (run 1), confirming that re-runs never modify stored rows.
+
+## Pipeline: encounters loaded (13/12/2026)
+
+- Encounters are loaded after their patient, in the same file
+  transaction.
+- A shared store_row function applies the insert / skip if identical /
+  log if changed rule to every table, so the rule is written once.
+- New rule: an encounter whose subject is not the file's patient is
+  rejected and logged as missing_reference (one patient per file).
+  Added to pipeline_spec.md.
+- Tested on 3 files: run 3 inserted 65 encounters; run 4 found all 65
+  identical. Their datetimes (UTC conversion, millisecond rounding)
+  match exactly between storing and comparing.
