@@ -722,3 +722,24 @@ above. Fixes applied:
   are visible.
 - Title, description and per-endpoint summaries feed the /docs page
   (the brief's documentation requirement).
+
+## API: caller identity and error codes (13/12/2026)
+
+- Authentication is out of scope, so callers state their identity in
+  two headers: X-User-Id (who; for patients, their own patient_id)
+  and X-User-Role (clinician, patient or data_manager). Headers keep
+  identity separate from URLs and bodies, and are where a real login
+  token would go later.
+- Access rules live in api/access.py: get_caller reads the headers,
+  require_roles restricts an endpoint to some roles, and
+  check_own_record limits patients to their own record.
+- Error codes, used consistently by every endpoint:
+  - 401: identity missing or role unknown
+  - 403: role not allowed, or a patient asking for another record
+  - 404: unknown patient id (clinicians and data managers)
+  - 422: malformed request (invalid body or parameters)
+- A patient asking for another patient's record always gets 403, even
+  if that id does not exist: ownership is checked before existence,
+  so a patient cannot probe ids to learn which ones exist.
+- Tested with GET /whoami: 200 with valid headers, 401 for missing
+  headers, 401 for an unknown role.

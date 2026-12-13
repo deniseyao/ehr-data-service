@@ -6,9 +6,12 @@ Start from the project root:
 Connects to the database as ehr_api (SELECT, plus INSERT on patient and
 comment only). Interactive documentation: http://127.0.0.1:8000/docs
 """
-from fastapi import FastAPI
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
 from sqlalchemy import text
 
+from api.access import Caller, get_caller
 from pipeline.db import get_engine
 
 engine = get_engine("api")
@@ -34,3 +37,13 @@ def health():
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
     return {"status": "ok", "database": "reachable"}
+
+@app.get(
+    "/whoami",
+    tags=["System"],
+    summary="Show who the API thinks is calling",
+    description="Returns the caller identity read from the X-User-Id and X-User-Role headers. "
+                "Useful to check the headers before calling other endpoints.",
+)
+def whoami(caller: Annotated[Caller, Depends(get_caller)]):
+    return {"user_id": caller.user_id, "role": caller.role}
