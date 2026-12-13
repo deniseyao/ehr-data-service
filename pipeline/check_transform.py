@@ -3,55 +3,53 @@
 Compares the results with the known facts from the data exploration.
 """
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from transform import transform_patient
+from transform import transform_encounter, transform_patient
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
 
-transformed = 0
-rejected = 0
-issue_types = Counter()
-issue_examples = []
-empty_values = Counter()  # how many rows have an empty value, per column
+TRANSFORMS = {
+    "Patient": transform_patient,
+    "Encounter": transform_encounter,
+}
+
+transformed = Counter()
+rejected = Counter()
+issue_types = defaultdict(Counter)
+issue_examples = defaultdict(list)
+empty_values = defaultdict(Counter)  # per resource type: empty values per column
 
 for f in sorted(DATA_DIR.glob("*.json")):
     bundle = json.loads(f.read_text(encoding="utf-8"))
     for entry in bundle["entry"]:
         resource = entry["resource"]
-        if resource["resourceType"] != "Patient":
+        rtype = resource["resourceType"]
+        if rtype not in TRANSFORMS:
             continue
 
-        row, issues = transform_patient(resource)
+        row, issues = TRANSFORMS[rtype](resource)
         for issue_type, details in issues:
-            issue_types[issue_type] += 1
-            if len(issue_examples) < 10:
-                issue_examples.append((f.name, issue_type, details))
+            issue_types[rtype][issue_type] += 1
+            if len(issue_examples[rtype]) < 5:
+                issue_examples[rtype].append((f.name, issue_type, details))
 
         if row is None:
-            rejected += 1
+            rejected[rtype] += 1
             continue
-        transformed += 1
+        transformed[rtype] += 1
         for column, value in row.items():
             if value is None:
-                empty_values[column] += 1
+                empty_values[rtype][column] += 1
 
-print(f"Patients transformed: {transformed}")
-print(f"Patients rejected: {rejected}")
-
-print("\nIssues by type:")
-for issue_type, n in issue_types.most_common():
-    print(f"  {issue_type}: {n}")
-if not issue_types:
-    print("  none")
-
-print("\nExamples of issues:")
-for example in issue_examples:
-    print(f"  {example}")
-if not issue_examples:
-    print("  none")
-
-print("\nEmpty values per column:")
-for column, n in empty_values.most_common():
-    print(f"  {column}: {n}")
+for rtype in TRANSFORMS:
+    print(f"\n===== {rtype} =====")
+    print(f"Transformed: {transformed[rtype]}")
+    print(f"Rejected: {rejected[rtype]}")
+    print("Issues:", dict(issue_types[rtype]) if issue_types[rtype] else "none")
+    for example in issue_examples[rtype]:
+        print(f"  {example}")
+    print("Empty values per column:")
+    for column, n in empty_values[rtype].most_common():
+        print(f"  {column}: {n}")

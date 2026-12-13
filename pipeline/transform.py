@@ -8,6 +8,10 @@ Rules: docs/pipeline_spec.md
 from datetime import date, datetime, timedelta, timezone
 
 GENDERS = {"male", "female", "other", "unknown"}
+ENCOUNTER_STATUSES = {
+    "planned", "arrived", "triaged", "in-progress", "onleave",
+    "finished", "cancelled", "entered-in-error", "unknown",
+}
 
 
 # ---------------------------------------------------------------------
@@ -39,6 +43,11 @@ def to_utc(value, field, issues):
     dt = dt + timedelta(microseconds=500)
     return dt.replace(microsecond=(dt.microsecond // 1000) * 1000)
 
+def first_coding(concept):
+    """First coding of a CodeableConcept -> (code, system, display)."""
+    codings = (concept or {}).get("coding", [])
+    coding = codings[0] if codings else {}
+    return coding.get("code"), coding.get("system"), coding.get("display")
 
 # ---------------------------------------------------------------------
 # Patient
@@ -128,6 +137,71 @@ def transform_patient(resource):
     }
     return row, issues
 
+# ---------------------------------------------------------------------
+# Encounter
+# ---------------------------------------------------------------------
+
+def transform_encounter(resource):
+    issues = []
+
+    patient_id = strip_reference(resource.get("subject", {}).get("reference"))
+
+    # Status: stored as received, logged if outside the FHIR value set
+    status = resource.get("status")
+    if status and status not in ENCOUNTER_STATUSES:
+        issues.append(("unexpected_value", f'field status: unexpected value "{status}"'))
+
+    # Class is a single Coding (not a list)
+    encounter_class = resource.get("class", {})
+    class_code = encounter_class.get("code")
+    class_system = encounter_class.get("system")
+
+    # Type and reason: first entry, first coding
+    types = resource.get("type", [])
+    type_code, type_system, type_display = first_coding(types[0] if types else None)
+    reasons = resource.get("reasonCode", [])
+    reason_code, reason_system, reason_display = first_coding(reasons[0] if reasons else None)
+
+    # Discharge disposition (inpatient stays only)
+    discharge_code, discharge_system, discharge_display = first_coding(
+        resource.get("hospitalization", {}).get("dischargeDisposition"))
+
+    # Period, converted to UTC
+    period = resource.get("period", {})
+    start_datetime = to_utc(period.get("start"), "period.start", issues)
+    end_datetime = to_utc(period.get("end"), "period.end", issues)
+
+    # Required fields
+    required = {
+        "id": resource.get("id"),
+        "subject": patient_id,
+        "status": status,
+        "class.code": class_code,
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        issues.append(("rejected_missing_field", "missing field: " + ", ".join(missing)))
+        return None, issues
+
+    row = {
+        "encounter_id": resource["id"],
+        "patient_id": patient_id,
+        "status": status,
+        "class_code": class_code,
+        "class_system": class_system,
+        "type_code": type_code,
+        "type_system": type_system,
+        "type_display": type_display,
+        "start_datetime": start_datetime,
+        "end_datetime": end_datetime,
+        "reason_code": reason_code,
+        "reason_system": reason_system,
+        "reason_display": reason_display,
+        "discharge_code": discharge_code,
+        "discharge_system": discharge_system,
+        "discharge_display": discharge_display,
+    }
+    return row, issues
 
 # ---------------------------------------------------------------------
 # Quick check: transform the Patient of the first 3 files (no database)
