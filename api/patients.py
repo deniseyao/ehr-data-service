@@ -1,12 +1,14 @@
 """Patient endpoints: list and summary."""
+import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 from api.access import Caller, check_own_record, get_caller, require_roles
+from api.comments import now_utc
 from api.common import ERRORS
 from api.database import engine
 from api.types import UTCDateTime
@@ -63,6 +65,56 @@ class PatientSummary(BaseModel):
     source: str
     active_conditions: list[ActiveCondition]
 
+class PatientCreate(BaseModel):
+    """What a data manager sends to register a patient. The id, source and
+    traceability columns are set by the server."""
+    model_config = ConfigDict(
+        extra="forbid",  # refuse patient_id, source, creator... sent by the client
+        json_schema_extra={"examples": [{
+            "family_name": "Santos",
+            "given_name": "Maria Clara",
+            "middle_name": "Reyes",
+            "gender": "female",
+            "birth_date": "1990-05-14",
+            "language_code": "tl",
+            "city": "Lille",
+            "country": "FR",
+        }]},
+    )
+
+    # Required identity fields; maximum lengths match the database columns
+    family_name: str = Field(max_length=100)
+    given_name: str = Field(max_length=200, description="All given names, separated by spaces")
+    middle_name: str | None = Field(None, max_length=100,
+                                    description="Legal middle name, as on identity documents")
+    suffix: str | None = Field(None, max_length=20)
+    gender: Literal["male", "female", "other", "unknown"] = Field(
+        description="Administrative gender (FHIR value set)")
+    birth_date: date
+
+    # Optional contact and administrative details
+    language_code: str | None = Field(None, max_length=35, description="BCP-47 code, e.g. fr, en-US")
+    street: str | None = Field(None, max_length=255)
+    city: str | None = Field(None, max_length=100)
+    state: str | None = Field(None, max_length=100)
+    postal_code: str | None = Field(None, max_length=20)
+    country: str | None = Field(None, max_length=10)
+    phone: str | None = Field(None, max_length=30)
+    mrn: str | None = Field(None, max_length=64, description="Medical record number")
+
+    @field_validator("family_name", "given_name")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty or blank")
+        return value
+
+    @field_validator("birth_date")
+    @classmethod
+    def not_in_future(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError("birth date cannot be in the future")
+        return value
 
 # ---------------------------------------------------------------------
 # Endpoints
@@ -136,3 +188,37 @@ def get_patient(
         **patient,
         active_conditions=[ActiveCondition(**c) for c in conditions],
     )
+
+@router.post(
+    "",
+    response_model=PatientSummary,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a patient",
+    description="Registers a new patient. The server generates the patient_id (UUID) and records "
+                "source 'api', who registered the patient, with which role, and when (UTC). "
+                "Allowed role: data_manager.",
+    responses={**ERRORS,
+               422: {"description": "Invalid patient: missing or blank required field, gender "
+                                    "outside the FHIR value set, birth date in the future, value "
+                                    "too long, or unknown fields"}},
+)
+def create_patient(
+    body: PatientCreate,
+    caller: Annotated[Caller, Depends(require_roles("data_manager"))],
+):
+    patient_id = str(uuid.uuid4())
+    row = {
+        "patient_id": patient_id,
+        **body.model_dump(),
+        "source": "api",
+        "creator": caller.user_id,
+        "creator_role": caller.role,
+        "creation_datetime": now_utc(),
+    }
+    with engine.begin() as conn:
+        conn.execute(
+            text(f"INSERT INTO patient ({', '.join(row)}) VALUES ({', '.join(':' + c for c in row)})"),
+            row,
+        )
+    # Return the stored record, read back from the database
+    return get_patient(patient_id, caller)

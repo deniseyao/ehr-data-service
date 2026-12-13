@@ -829,3 +829,32 @@ above. Fixes applied:
   with the data_analyst role gets 401 (unknown role). The analyst
   belongs to Phase 2 (anonymized data) and will be added then, with
   its own access rules.
+
+## API: patient registration (14/12/2026)
+
+- POST /patients (data_manager only). The client sends only the
+  patient's details; the server sets patient_id (new UUID, same
+  format as FHIR ids), source = 'api', and creator, creator_role and
+  creation_datetime from the headers and its clock (UTC). Extra
+  fields are refused, so a client cannot pass a patient off as
+  ingested (the database would also refuse: ehr_api cannot write
+  ingestion_run_id).
+- 422 for: missing or blank family or given name, gender outside the
+  FHIR value set, birth date in the future, unknown fields, and text
+  longer than its column. Matching the column sizes gives a clear 422
+  instead of a database error (500).
+- Gender is enforced here, unlike ingested data (stored as received
+  and logged): API patients are entered by hand, so the value set can
+  be required at entry.
+- No deceased_datetime at registration: a living patient is
+  registered; a death is recorded later as a comment (no update
+  endpoint).
+- Returns 201 with the patient summary, read back from the database.
+- Tested: 201 for a registration (Maria Clara Santos, legal middle
+  name Reyes kept separate); 403 for a clinician; 422 for an invalid
+  gender, a future birth date, a blank family name and an extra
+  source field; 200 when a clinician reads the new patient. In the
+  database: creator denise, role data_manager, creation time in UTC,
+  ingestion_run_id empty.
+- All seven endpoints required by the brief now exist, plus
+  GET /patients/{id}/conditions.
