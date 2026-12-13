@@ -593,7 +593,7 @@ above. Fixes applied:
 - The tests use "WHERE 1 = 0", so no row could change even if a
   privilege were wrongly granted.
 
-## Pre-pipeline review (14/12/2026)
+## Pre-pipeline review (13/12/2026)
 
 ### New issue type: missing_reference
 
@@ -617,7 +617,7 @@ above. Fixes applied:
 - The existing CHECK constraints (probably also recorded as cp850)
   were kept: all their values are ASCII and behave identically.
 
-## Pipeline specification (14/12/2026)
+## Pipeline specification (13/12/2026)
 
 - All pipeline rules are gathered in docs/pipeline_spec.md: run
   lifecycle, one transaction per file, transformation rules,
@@ -626,3 +626,14 @@ above. Fixes applied:
   type code MR rather than its label; a datetime without a timezone
   offset is read as UTC and logged as unexpected_value; run_by comes
   from a --run-by argument, with the role fixed to data_manager.
+
+## Pipeline: patients loaded (13/12/2026)
+
+- pipeline/ingest.py created: run lifecycle, one transaction per
+  file, change detection, issues logged in their own transaction.
+  Connects as ehr_pipeline. Currently loads patients only.
+- Tested on 3 files: run 1 inserted 3 patients; run 2 on the same
+  files found all 3 identical and skipped them (no duplicates, no
+  false changes, although ingestion_run_id differs between runs).
+- Each patient keeps the ingestion_run_id of the run that loaded it
+  (run 1), confirming that re-runs never modify stored rows.
