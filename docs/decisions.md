@@ -5,10 +5,12 @@
 - Date: 12/12/2026
 - Choice: ETL (flatten JSON in Python, then load clean tables)
 - Alternative: ELT (load raw JSON, transform with SQL)
-- Why: FHIR resources have varied structures (4 observation value shapes,
-  patient link stored as either `subject` or `patient`), which are easier to
-  handle in Python than in SQL. Traceability is kept because the original
-  JSON files are never modified.
+- Why: FHIR resources have varied structures that are easier to handle
+  in Python than in SQL: 4 observation value shapes plus components,
+  lists selected by meaning (official name, phone, home address, MRN),
+  `urn:uuid:` prefixes stripped from references, and timezone offsets
+  converted to UTC. Traceability is kept because the original JSON
+  files are never modified.
 
 ## Database: MySQL 8.0
 
@@ -112,11 +114,12 @@
   nullable even if 100% present in the Synthea sample, because real
   feeds may omit them (e.g. a planned encounter has no period yet).
 - Mandatory in FHIR: Encounter status and class; Observation status
-  and code.
+  and code; Condition subject.
 - Required by the model: the patient link (patient_id). FHIR makes
-  subject optional, but every endpoint is organized by patient, so a
-  record without a patient could never be served. Such records are
-  rejected by the pipeline and logged, not silently loaded.
+  subject optional for Encounter and Observation, but every endpoint
+  is organized by patient, so a record without a patient could never
+  be served. Such records are rejected by the pipeline and logged,
+  not silently loaded.
 - Required by the brief: code and code system for clinical facts
   ("code, coding system, human-readable label"). Records without
   them are rejected and logged. The label stays nullable because it
@@ -334,6 +337,8 @@ above. Fixes applied:
   observation.value_type, comment.author_role. Even a bug in the code
   cannot store an invalid value.
 - Same "two levels" logic as append-only.
+- Scope refined on 13/12/2026: only project-defined lists get a
+  CHECK; see "Schema draft review".
 
 ## Limitations (comments)
 
@@ -396,7 +401,9 @@ above. Fixes applied:
   the project (source, creator_role, value_type, author_role).
   FHIR-coded values (gender, statuses) are stored as received and
   validated by the pipeline, which logs unexpected values. A CHECK
-  on them would make MySQL silently refuse rows from a feed.
+  on them would make MySQL reject the insert with an error, taking
+  the decision away from the pipeline, which should store the value
+  as received and log it.
 - class_system made nullable: FHIR requires the encounter's class but
   not the system inside it, and the brief's code + system requirement
   applies to clinical facts, which a visit category is not.
