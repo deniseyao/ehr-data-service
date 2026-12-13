@@ -711,3 +711,14 @@ above. Fixes applied:
 - This proves at full scale that re-running the pipeline never
   duplicates or overwrites data, and that every stored value matches
   its source exactly (datetimes, decimals, empty values, components).
+
+## API: first endpoint (13/12/2026)
+
+- api/main.py created: FastAPI app connecting as ehr_api, with a
+  GET /health endpoint checking that the database is reachable.
+- The API imports get_engine from pipeline/db.py instead of copying
+  it, so the connection logic exists in one place. The API is started
+  from the project root (uvicorn api.main:app), where both folders
+  are visible.
+- Title, description and per-endpoint summaries feed the /docs page
+  (the brief's documentation requirement).
