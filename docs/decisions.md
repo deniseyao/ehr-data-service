@@ -743,3 +743,31 @@ above. Fixes applied:
   so a patient cannot probe ids to learn which ones exist.
 - Tested with GET /whoami: 200 with valid headers, 401 for missing
   headers, 401 for an unknown role.
+
+## API: patient endpoints (13/12/2026)
+
+- GET /patients (clinician, data_manager): paginated with limit
+  (default 50, max 500) and offset; returns total so clients can page.
+- GET /patients/{id} (clinician, data_manager, patient for own record):
+  identity and contact details plus active conditions, the summary a
+  clinician needs at a glance. Encounters and observations have their
+  own endpoints.
+- Response models declare the exact shape of every answer: FastAPI
+  validates the output and shows it in /docs.
+- Code organized by concern: api/database.py (connection as ehr_api),
+  api/access.py (identity and roles), api/patients.py (endpoints),
+  api/types.py (shared field types).
+- Tested: 200 for clinicians, 403 for a patient listing patients,
+  200 for a patient's own record, 403 for another patient's record,
+  404 for an unknown id. Aaron's active conditions match his source
+  file, and his onset time (06:22:41-05:00) is returned as 11:22:41
+  UTC, confirming the conversion.
+
+## API: datetimes marked as UTC (13/12/2026)
+
+- The database stores UTC without a timezone. Returned as is, a time
+  like "1965-11-15T11:22:41" is ambiguous: a client could read it as
+  local time.
+- Every datetime the API returns is now marked as UTC with the
+  standard ISO 8601 suffix Z (e.g. "1965-11-15T11:22:41Z"), through a
+  shared UTCDateTime type in api/types.py.

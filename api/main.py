@@ -11,20 +11,22 @@ from typing import Annotated
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 
+from api import patients
 from api.access import Caller, get_caller
-from pipeline.db import get_engine
-
-engine = get_engine("api")
+from api.database import engine
 
 app = FastAPI(
     title="Hospital EHR Data Service",
     description=(
         "REST API serving patient records loaded from FHIR R4 bundles. "
         "Clinical data is read-only: records can only be added to "
-        "(new patients, append-only comments), never modified or deleted."
+        "(new patients, append-only comments), never modified or deleted. "
+        "Every request states its caller in the X-User-Id and X-User-Role headers."
     ),
     version="0.1.0",
 )
+
+app.include_router(patients.router)
 
 
 @app.get(
@@ -37,6 +39,7 @@ def health():
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
     return {"status": "ok", "database": "reachable"}
+
 
 @app.get(
     "/whoami",
