@@ -6,7 +6,7 @@
 - All datetimes are stored in UTC (converted from the FHIR timezone offsets during ingestion).
 - Nullable rule: a column is NOT NULL only where FHIR makes the field mandatory, or where the model or the brief needs it. Otherwise it is nullable, even if 100% present in the Synthea sample.
 - Foreign keys: no ON DELETE CASCADE. Deleting a referenced row is blocked by default, since clinical data is never deleted (legal record).
-- CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values instead of rejecting them silently.
+- CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values. A CHECK on them would make the database reject the insert with an error instead.
 - Naming: coded values use X_code, X_system, X_display; date-and-time columns end in \_datetime; dates without time end in \_date.
 - Lists: selected by meaning where possible (name by use, phone by system, address by use, MRN by type); otherwise the first entry is taken, and the limitation is documented.
 
