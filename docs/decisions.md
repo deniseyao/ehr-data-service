@@ -478,3 +478,41 @@ above. Fixes applied:
   encounter_id left empty, and logged as patient_mismatch.
 - Rejecting it would lose a valid measurement; loading the wrong
   link would store data known to be inconsistent.
+
+## schema.sql review (13/12/2026)
+
+### DATETIME(3) for all datetime columns
+
+- FHIR timestamps can include milliseconds (e.g. issued
+  "06:22:41.399"). Plain DATETIME stores whole seconds and rounds the
+  fraction, so stored values would differ from the source.
+- It would also break change detection: on a re-run, every
+  observation would differ from its stored row by the lost
+  milliseconds and be logged as changed_resource.
+- DATETIME(3) keeps milliseconds, at one extra byte per value.
+
+### DATETIME rather than TIMESTAMP
+
+- TIMESTAMP only covers 1970 to 2038; the data has encounters and
+  conditions from 1965, and clinical records are kept for decades.
+- TIMESTAMP converts values using the connection's timezone setting,
+  so the same stored value can read back differently depending on
+  configuration. DATETIME stores exactly what it receives; the
+  pipeline converts every timestamp to UTC before loading.
+
+### Collation utf8mb4_bin
+
+- utf8mb4_unicode_ci compares case-insensitively and
+  accent-insensitively. FHIR ids are case-sensitive by specification,
+  so "abc" and "ABC" would wrongly collide as the same key.
+- utf8mb4_bin compares exactly, consistent with storing values as
+  received. Set on every table, since foreign keys require both sides
+  to share the same collation.
+- Side effect: sorting by text puts uppercase before lowercase; no
+  endpoint depends on alphabetical order.
+
+### Next step: database users
+
+- schema.sql creates tables only. The API user (SELECT on all tables,
+  INSERT only on patient and comment) is created in a separate
+  users.sql, run once by root, since ehr_admin cannot create users.

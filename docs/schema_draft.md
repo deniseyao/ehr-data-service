@@ -2,8 +2,8 @@
 
 ## Conventions (all tables)
 
-- Character set: utf8mb4 (stores every character in names and labels correctly).
-- All datetimes are stored in UTC (converted from the FHIR timezone offsets during ingestion).
+- Character set: utf8mb4 (stores every character in names and labels correctly), with collation utf8mb4_bin: exact, case-sensitive comparisons, since FHIR ids are case-sensitive and values are stored as received.
+- All datetimes are stored in UTC (converted from the FHIR timezone offsets during ingestion), as DATETIME(3): millisecond precision, so FHIR timestamps are stored exactly.
 - Nullable rule: a column is NOT NULL only where FHIR makes the field mandatory, or where the model or the brief needs it. Otherwise it is nullable, even if 100% present in the Synthea sample.
 - Foreign keys: no ON DELETE CASCADE. Deleting a referenced row is blocked by default, since clinical data is never deleted (legal record).
 - CHECK constraints only on value lists defined by the project (source, creator_role, value_type, author_role, run_by_role, ingestion_run status, issue_type). FHIR-coded values (gender, statuses) are stored as received and validated by the pipeline, which logs unexpected values. A CHECK on them would make the database reject the insert with an error instead.
@@ -24,7 +24,7 @@
 | suffix            | `name[use=official].suffix`                                 | VARCHAR(20)  | Yes       | Part of legal identity (Jr., III); rare                                                           |
 | gender            | `gender`                                                    | VARCHAR(10)  | No        | Administrative gender, core FHIR field                                                            |
 | birth_date        | `birthDate`                                                 | DATE         | No        | Identification, age for clinicians and analysts                                                   |
-| deceased_datetime | `deceasedDateTime` (UTC)                                    | DATETIME     | Yes       | Clinically important; only 15.3% have it                                                          |
+| deceased_datetime | `deceasedDateTime` (UTC)                                    | DATETIME(3)  | Yes       | Clinically important; only 15.3% have it                                                          |
 | language_code     | `communication[0].language.coding[0].code` (assumed BCP-47) | VARCHAR(35)  | Yes       | Interpreter needs (19% non-English); code, not label                                              |
 | street            | `address[use=home, else first].line` (joined)               | VARCHAR(255) | Yes       | Administrative contact data                                                                       |
 | city              | `address[use=home, else first].city`                        | VARCHAR(100) | Yes       | Contact; coarse location for Phase 2                                                              |
@@ -36,7 +36,7 @@
 | source            | (not from FHIR)                                             | VARCHAR(10)  | No        | `fhir` or `api`: origin of the row                                                                |
 | creator           | (not from FHIR)                                             | VARCHAR(100) | Yes       | Who registered the patient (API only)                                                             |
 | creator_role      | (not from FHIR)                                             | VARCHAR(30)  | Yes       | Their role (API only)                                                                             |
-| creation_datetime | (not from FHIR, UTC)                                        | DATETIME     | Yes       | When the patient was registered (API only)                                                        |
+| creation_datetime | (not from FHIR, UTC)                                        | DATETIME(3)  | Yes       | When the patient was registered (API only)                                                        |
 | ingestion_run_id  | (pipeline)                                                  | BIGINT       | Yes       | Foreign key to ingestion_run: run that loaded the row (FHIR patients); empty for API patients     |
 
 Database checks:
@@ -71,8 +71,8 @@ Database checks:
 | type_code         | `type[0].coding[0].code`                                 | VARCHAR(50)  | Yes       | Specific visit type (SNOMED CT)                                             |
 | type_system       | `type[0].coding[0].system`                               | VARCHAR(255) | Yes       | Code system of the type                                                     |
 | type_display      | `type[0].coding[0].display`                              | VARCHAR(512) | Yes       | Human-readable label                                                        |
-| start_datetime    | `period.start` (UTC)                                     | DATETIME     | Yes       | When the encounter started                                                  |
-| end_datetime      | `period.end` (UTC)                                       | DATETIME     | Yes       | When it ended; empty for in-progress encounters                             |
+| start_datetime    | `period.start` (UTC)                                     | DATETIME(3)  | Yes       | When the encounter started                                                  |
+| end_datetime      | `period.end` (UTC)                                       | DATETIME(3)  | Yes       | When it ended; empty for in-progress encounters                             |
 | reason_code       | `reasonCode[0].coding[0].code`                           | VARCHAR(50)  | Yes       | Why the patient came (SNOMED CT); 28.6% present                             |
 | reason_system     | `reasonCode[0].coding[0].system`                         | VARCHAR(255) | Yes       | Code system of the reason                                                   |
 | reason_display    | `reasonCode[0].coding[0].display`                        | VARCHAR(512) | Yes       | Human-readable label                                                        |
@@ -104,8 +104,8 @@ Index: (patient_id, start_datetime), for the /encounters endpoint.
 | code               | `code.coding[0].code`                       | VARCHAR(50)  | No        | What was measured (LOINC); used by `?code=`                                |
 | code_system        | `code.coding[0].system`                     | VARCHAR(255) | No        | Code system; required for interpretability                                 |
 | code_display       | `code.coding[0].display`                    | VARCHAR(512) | Yes       | Human-readable label                                                       |
-| effective_datetime | `effectiveDateTime` (UTC)                   | DATETIME     | Yes       | When the measurement was taken                                             |
-| issued_datetime    | `issued` (UTC)                              | DATETIME     | Yes       | When the result entered the record                                         |
+| effective_datetime | `effectiveDateTime` (UTC)                   | DATETIME(3)  | Yes       | When the measurement was taken                                             |
+| issued_datetime    | `issued` (UTC)                              | DATETIME(3)  | Yes       | When the result entered the record                                         |
 | value_type         | (derived)                                   | VARCHAR(20)  | No        | quantity, codeable_concept, string, component, or other                    |
 | value_numeric      | `valueQuantity.value`                       | DOUBLE       | Yes       | Numeric result                                                             |
 | value_unit         | `valueQuantity.unit`                        | VARCHAR(50)  | Yes       | Readable unit                                                              |
@@ -161,9 +161,9 @@ Index: (component_code), so that /observations?code= can also find component cod
 | code_display        | `code.coding[0].display`                    | VARCHAR(512) | Yes       | Human-readable label (includes the SNOMED semantic tag)             |
 | clinical_status     | `clinicalStatus.coding[0].code`             | VARCHAR(30)  | Yes       | active, resolved... (single required FHIR code system)              |
 | verification_status | `verificationStatus.coding[0].code`         | VARCHAR(30)  | Yes       | confirmed, refuted, entered-in-error...                             |
-| onset_datetime      | `onsetDateTime` (UTC)                       | DATETIME     | Yes       | When the condition began                                            |
-| abatement_datetime  | `abatementDateTime` (UTC)                   | DATETIME     | Yes       | When it ended; empty for active conditions                          |
-| recorded_datetime   | `recordedDate` (UTC)                        | DATETIME     | Yes       | When it entered the record                                          |
+| onset_datetime      | `onsetDateTime` (UTC)                       | DATETIME(3)  | Yes       | When the condition began                                            |
+| abatement_datetime  | `abatementDateTime` (UTC)                   | DATETIME(3)  | Yes       | When it ended; empty for active conditions                          |
+| recorded_datetime   | `recordedDate` (UTC)                        | DATETIME(3)  | Yes       | When it entered the record                                          |
 | ingestion_run_id    | (pipeline)                                  | BIGINT       | No        | Foreign key to ingestion_run: run that loaded the row               |
 
 Index: (patient_id, onset_datetime), for the /conditions endpoint.
@@ -186,7 +186,7 @@ Index: (patient_id, onset_datetime), for the /conditions endpoint.
 | corrects_comment_id | request body (optional)             | BIGINT                | Yes       | Foreign key to comment; the earlier comment this one corrects        |
 | author              | request (who is calling the API)    | VARCHAR(100)          | No        | Who wrote it                                                         |
 | author_role         | request (role of the caller)        | VARCHAR(30)           | No        | With which role                                                      |
-| comment_datetime    | set by the server (UTC)             | DATETIME              | No        | When it was written; never sent by the client                        |
+| comment_datetime    | set by the server (UTC)             | DATETIME(3)           | No        | When it was written; never sent by the client                        |
 | content             | request body                        | TEXT                  | No        | The comment itself                                                   |
 
 Index: (patient_id, comment_datetime), for GET /patients/{id}/comments.
@@ -218,8 +218,8 @@ Database checks:
 | run_by            | pipeline (who started it) | VARCHAR(100)          | No        | Who ran the pipeline                                    |
 | run_by_role       | pipeline                  | VARCHAR(30)           | No        | With which role (normally data_manager)                 |
 | source_name       | pipeline                  | VARCHAR(255)          | Yes       | Which dataset was loaded (e.g. synthea_fhir_r4_sep2019) |
-| started_datetime  | pipeline (UTC)            | DATETIME              | No        | When the run started                                    |
-| finished_datetime | pipeline (UTC)            | DATETIME              | Yes       | When it ended; empty while running or if it crashed     |
+| started_datetime  | pipeline (UTC)            | DATETIME(3)           | No        | When the run started                                    |
+| finished_datetime | pipeline (UTC)            | DATETIME(3)           | Yes       | When it ended; empty while running or if it crashed     |
 | status            | pipeline                  | VARCHAR(20)           | No        | running, completed or failed                            |
 | files_read        | pipeline                  | INT                   | Yes       | Number of FHIR files processed                          |
 
@@ -241,7 +241,7 @@ Row counts per table are not stored: they can be derived by counting rows with a
 | resource_id       | pipeline                  | VARCHAR(64)           | Yes       | FHIR id of the resource (no foreign key: rejected records are not loaded) |
 | issue_type        | pipeline                  | VARCHAR(50)           | No        | Kind of issue (see checks)                                                |
 | details           | pipeline                  | TEXT                  | Yes       | What exactly was wrong (field, value, difference)                         |
-| detected_datetime | pipeline (UTC)            | DATETIME              | No        | When it was found                                                         |
+| detected_datetime | pipeline (UTC)            | DATETIME(3)           | No        | When it was found                                                         |
 
 Index: (run_id, issue_type), to review the issues of a run by kind.
 
