@@ -616,3 +616,13 @@ above. Fixes applied:
   pipeline and the API never depend on a driver default.
 - The existing CHECK constraints (probably also recorded as cp850)
   were kept: all their values are ASCII and behave identically.
+
+## Pipeline specification (14/12/2026)
+
+- All pipeline rules are gathered in docs/pipeline_spec.md: run
+  lifecycle, one transaction per file, transformation rules,
+  validation, rejected parents, change detection, logging format.
+- New details decided while writing it: MRN selected by identifier
+  type code MR rather than its label; a datetime without a timezone
+  offset is read as UTC and logged as unexpected_value; run_by comes
+  from a --run-by argument, with the role fixed to data_manager.
