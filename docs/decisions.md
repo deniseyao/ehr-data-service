@@ -916,3 +916,14 @@ above. Fixes applied:
     access, tested
 - Annotated tags (git tag -a) record who created them, when, and a
   message, unlike lightweight tags.
+
+## Remote repository (23/12/2026)
+
+- The project is on a private GitHub repository
+  (github.com/deniseyao/ehr-data-service), as a backup and for
+  submission if a repository link is expected.
+- Before the first push, the history was checked for passwords
+  (git log -S1234): none was ever committed.
+- Checked online: code, docs, history and the three tags are present;
+  .env, data/ and .venv/ are not (git-ignored).
+- Submission format not stated in the brief; asked the teacher.
