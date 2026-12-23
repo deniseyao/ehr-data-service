@@ -1030,3 +1030,30 @@ above. Fixes applied:
 - Verified: 10 new tests (173 in total, all passing); the check run on
   the 1,180 real files finds no issue (527,113 resources); run 11 on 3
   files finds every record identical, no issue.
+
+## API: monitoring endpoints for the data manager (23/12/2026)
+- The brief gives the data manager two jobs: run the pipeline and
+  monitor data quality. The pipeline records every run in
+  ingestion_run and every problem in data_quality_issue, but nothing
+  exposed them: monitoring required direct SQL access.
+- New read-only endpoints, data manager only (api/monitoring.py):
+  - GET /ingestion-runs: every run, most recent first (who, when,
+    outcome, files read) with its number of issues by type;
+  - GET /ingestion-runs/{run_id}/issues?issue_type=: the issues of
+    one run, in the order found, optionally filtered by type.
+  Paginated; 404 for an unknown run; 422 for an unknown issue type.
+- Data manager only: issue details can contain patient data (e.g. a
+  changed value), and monitoring is the data manager's role.
+- Alternative considered: SQL queries documented in the README.
+  Rejected: monitoring would happen outside the API and its access
+  rules, with the admin account.
+- Privilege change: ehr_api gets SELECT (only) on ingestion_run and
+  data_quality_issue, in users.sql and in the existing database. It
+  still cannot write to them. This supersedes "no access to the
+  pipeline tables" in "Database users: least privilege".
+- db.py's privilege check was updated accordingly: instead of
+  checking that ehr_api cannot read data_quality_issue, it checks
+  that ehr_api cannot update ingestion_run or delete from
+  data_quality_issue.
+- 15 new API tests: permissions, identity, order, the full run
+  (run 9: completed, 1,180 files, no issue), filter, 404 and 422.

@@ -27,6 +27,7 @@ OTHER = "adccf2c3-9dc4-4067-ba23-98982c4875da"
 UNKNOWN = "does-not-exist"
 AARON_OBSERVATION = "6c8ce179-a360-44c2-b561-70a6b3e94f46"
 AARON_ENCOUNTER = "c316e436-8a86-43ab-a1d1-e9805c2e383d"
+FULL_RUN = 9  # the run that loaded all 1,180 files (see docs/decisions.md)
 
 CLINICIAN = {"X-User-Id": "dr_test", "X-User-Role": "clinician"}
 DATA_MANAGER = {"X-User-Id": "dm_test", "X-User-Role": "data_manager"}
@@ -117,8 +118,10 @@ def test_unknown_caller_gets_401(headers):
     ("GET", f"/patients/{AARON}/comments", None),
     ("POST", "/patients", VALID_PATIENT),
     ("POST", f"/patients/{AARON}/comments", {"content": "should be refused"}),
+    ("GET", "/ingestion-runs", None),
+    ("GET", f"/ingestion-runs/{FULL_RUN}/issues", None),
 ], ids=["list patients", "summary", "encounters", "observations", "conditions",
-        "comments", "register patient", "add comment"])
+        "comments", "register patient", "add comment", "ingestion runs", "run issues"])
 def test_every_endpoint_requires_identity(method, url, body):
     """Without identity headers, every endpoint answers 401, even with a valid body."""
     response = client.request(method, url, json=body)
@@ -357,3 +360,56 @@ def test_invalid_patient_gets_422(changes, expected):
 def test_patient_missing_required_field_gets_422(missing):
     body = {k: v for k, v in VALID_PATIENT.items() if k != missing}
     assert_422(client.post("/patients", headers=DATA_MANAGER, json=body), f"{missing}:")
+
+
+# ---------------------------------------------------------------------
+# Monitoring: ingestion runs and data quality issues (data manager only)
+# ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("url", ["/ingestion-runs", f"/ingestion-runs/{FULL_RUN}/issues"],
+                         ids=["ingestion runs", "run issues"])
+@pytest.mark.parametrize("headers, expected", [
+    (DATA_MANAGER, 200),
+    (CLINICIAN, 403),
+    (AARON_AS_PATIENT, 403),
+], ids=["data_manager", "clinician", "patient"])
+def test_monitoring_permissions(url, headers, expected):
+    assert client.get(url, headers=headers).status_code == expected
+
+
+def test_ingestion_runs_most_recent_first():
+    body = client.get("/ingestion-runs?limit=500", headers=DATA_MANAGER).json()
+    run_ids = [r["run_id"] for r in body["items"]]
+    assert body["total"] >= 10
+    assert run_ids == sorted(run_ids, reverse=True)
+    assert all(r["started_datetime"].endswith("Z") for r in body["items"])
+
+
+def test_full_run_recorded():
+    body = client.get("/ingestion-runs?limit=500", headers=DATA_MANAGER).json()
+    run = next(r for r in body["items"] if r["run_id"] == FULL_RUN)
+    assert run["status"] == "completed"
+    assert run["files_read"] == 1180
+    assert run["run_by_role"] == "data_manager"
+    assert run["issues_by_type"] == {}  # the full load found no data quality issue
+
+
+def test_run_issues_filtered_by_type():
+    body = client.get(f"/ingestion-runs/{FULL_RUN}/issues?issue_type=parse_error",
+                      headers=DATA_MANAGER).json()
+    assert body["total"] == 0
+    assert body["items"] == []
+
+
+def test_unknown_run_gets_404():
+    response = client.get("/ingestion-runs/999999/issues", headers=DATA_MANAGER)
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("url, expected", [
+    (f"/ingestion-runs/{FULL_RUN}/issues?issue_type=typo", "issue_type:"),
+    ("/ingestion-runs/abc/issues", "run_id:"),
+    ("/ingestion-runs?limit=0", "limit:"),
+], ids=["unknown issue type", "run id not a number", "invalid limit"])
+def test_invalid_monitoring_request_gets_422(url, expected):
+    assert_422(client.get(url, headers=DATA_MANAGER), expected)

@@ -52,7 +52,8 @@ if __name__ == "__main__":
     checks = [
         ("api", "UPDATE patient SET city = city WHERE 1 = 0"),
         ("api", "DELETE FROM comment WHERE 1 = 0"),
-        ("api", "SELECT COUNT(*) FROM data_quality_issue"),
+        ("api", "UPDATE ingestion_run SET status = status WHERE 1 = 0"),
+        ("api", "DELETE FROM data_quality_issue WHERE 1 = 0"),
         ("pipeline", "UPDATE observation SET status = status WHERE 1 = 0"),
         ("pipeline", "DELETE FROM observation WHERE 1 = 0"),
         ("pipeline", "SELECT COUNT(*) FROM comment"),

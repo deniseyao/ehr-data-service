@@ -33,8 +33,8 @@ GRANT UPDATE (status, finished_datetime, files_read) ON ehr.ingestion_run TO 'eh
 
 -- ---------------------------------------------------------------------
 -- API user: reads the clinical tables and comments, registers patients
--- and adds comments. No UPDATE or DELETE on any table. No access to
--- the pipeline tables.
+-- and adds comments, and reads the pipeline tables for the data
+-- manager's monitoring endpoints. No UPDATE or DELETE on any table.
 -- ---------------------------------------------------------------------
 
 CREATE USER 'ehr_api'@'localhost' IDENTIFIED BY 'change_me' PASSWORD EXPIRE;
@@ -46,6 +46,11 @@ GRANT SELECT ON ehr.observation           TO 'ehr_api'@'localhost';
 GRANT SELECT ON ehr.observation_component TO 'ehr_api'@'localhost';
 GRANT SELECT ON ehr.patient_condition     TO 'ehr_api'@'localhost';
 GRANT SELECT ON ehr.comment               TO 'ehr_api'@'localhost';
+
+-- Monitoring endpoints (data manager only): read-only, the API never
+-- writes to the pipeline tables
+GRANT SELECT ON ehr.ingestion_run         TO 'ehr_api'@'localhost';
+GRANT SELECT ON ehr.data_quality_issue    TO 'ehr_api'@'localhost';
 
 -- POST /patients: every column except ingestion_run_id, so an
 -- API-registered patient can never pass as an ingested one
