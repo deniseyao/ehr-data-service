@@ -903,3 +903,16 @@ above. Fixes applied:
   (identity vigilance is out of scope).
 - MRN uniqueness is not enforced (see "Patient identifiers").
 - language_code is limited in length but not validated as BCP-47.
+
+## Git tags for milestones (23/12/2026)
+
+- Annotated tags mark the end of each major part, so the history can
+  be navigated by milestone:
+  - v0.1-database (0546a0e): schema, least-privilege users and
+    connections, tested
+  - v0.2-pipeline (1d0ceb1): all 1,180 patients loaded, verified and
+    safe to re-run
+  - v0.3-api (a06da09): all required endpoints with role-based
+    access, tested
+- Annotated tags (git tag -a) record who created them, when, and a
+  message, unlike lightweight tags.
