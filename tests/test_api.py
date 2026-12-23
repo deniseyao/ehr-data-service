@@ -1,0 +1,320 @@
+"""Automated tests for the REST API.
+
+Run from the project root:
+    pytest
+
+The tests run against the real database (connected as ehr_api, like the
+API). Comments and patients are append-only, so no test creates one:
+every read is checked, and every write the API must refuse (401, 403,
+422). Successful creation was tested by hand and verified in the
+database (see docs/decisions.md). A safeguard checks at the end that the
+tests wrote nothing.
+"""
+from datetime import date, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.main import app
+
+client = TestClient(app)
+
+# Known records (Aaron's values were checked against his source file)
+AARON = "5cbc121b-cd71-4428-b8b7-31e53eba8184"
+OTHER = "adccf2c3-9dc4-4067-ba23-98982c4875da"
+UNKNOWN = "does-not-exist"
+AARON_OBSERVATION = "6c8ce179-a360-44c2-b561-70a6b3e94f46"
+AARON_ENCOUNTER = "c316e436-8a86-43ab-a1d1-e9805c2e383d"
+
+CLINICIAN = {"X-User-Id": "dr_test", "X-User-Role": "clinician"}
+DATA_MANAGER = {"X-User-Id": "dm_test", "X-User-Role": "data_manager"}
+AARON_AS_PATIENT = {"X-User-Id": AARON, "X-User-Role": "patient"}
+
+VALID_PATIENT = {
+    "family_name": "Test",
+    "given_name": "Never Created",
+    "gender": "female",
+    "birth_date": "1990-05-14",
+}
+
+
+def parse(value):
+    """ISO 8601 datetime from a response (Z = UTC)."""
+    return datetime.fromisoformat(value)
+
+
+# ---------------------------------------------------------------------
+# Safeguard: the tests must not write anything
+# ---------------------------------------------------------------------
+
+def count_records():
+    patients = client.get("/patients?limit=1", headers=CLINICIAN).json()["total"]
+    aaron_comments = client.get(f"/patients/{AARON}/comments?limit=1", headers=CLINICIAN).json()["total"]
+    other_comments = client.get(f"/patients/{OTHER}/comments?limit=1", headers=CLINICIAN).json()["total"]
+    return patients, aaron_comments, other_comments
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_written():
+    before = count_records()
+    yield
+    assert count_records() == before, "a test wrote to the database"
+
+
+# ---------------------------------------------------------------------
+# System
+# ---------------------------------------------------------------------
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "reachable"}
+
+
+def test_docs_available():
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+
+
+# ---------------------------------------------------------------------
+# Identity: 401 when the caller is unknown
+# ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("headers", [
+    {},
+    {"X-User-Id": "dr_test"},
+    {"X-User-Role": "clinician"},
+    {"X-User-Id": "   ", "X-User-Role": "clinician"},
+    {"X-User-Id": "dr_test", "X-User-Role": "doctor"},
+    {"X-User-Id": "analyst", "X-User-Role": "data_analyst"},  # Phase 2, not yet accepted
+], ids=["no headers", "no role", "no id", "blank id", "unknown role", "data_analyst"])
+def test_unknown_caller_gets_401(headers):
+    assert client.get("/patients", headers=headers).status_code == 401
+
+
+# ---------------------------------------------------------------------
+# Permission table from the brief (section 4.2)
+# ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("headers, expected", [
+    (CLINICIAN, 200),
+    (DATA_MANAGER, 200),
+    (AARON_AS_PATIENT, 403),
+], ids=["clinician", "data_manager", "patient"])
+def test_list_patients_permissions(headers, expected):
+    assert client.get("/patients", headers=headers).status_code == expected
+
+
+@pytest.mark.parametrize("suffix", ["", "/encounters", "/observations", "/conditions", "/comments"],
+                         ids=["summary", "encounters", "observations", "conditions", "comments"])
+@pytest.mark.parametrize("headers, path_id, expected", [
+    (CLINICIAN, AARON, 200),
+    (DATA_MANAGER, AARON, 200),
+    (AARON_AS_PATIENT, AARON, 200),
+    (AARON_AS_PATIENT, OTHER, 403),
+    (AARON_AS_PATIENT, UNKNOWN, 403),  # ownership checked before existence
+    (CLINICIAN, UNKNOWN, 404),
+    (DATA_MANAGER, UNKNOWN, 404),
+], ids=["clinician", "data_manager", "patient own", "patient other",
+        "patient unknown id", "clinician unknown id", "data_manager unknown id"])
+def test_patient_record_permissions(suffix, headers, path_id, expected):
+    response = client.get(f"/patients/{path_id}{suffix}", headers=headers)
+    assert response.status_code == expected
+
+
+@pytest.mark.parametrize("headers", [DATA_MANAGER, AARON_AS_PATIENT],
+                         ids=["data_manager", "patient"])
+def test_only_clinicians_add_comments(headers):
+    response = client.post(f"/patients/{AARON}/comments", headers=headers,
+                           json={"content": "should be refused"})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("headers", [CLINICIAN, AARON_AS_PATIENT],
+                         ids=["clinician", "patient"])
+def test_only_data_managers_register_patients(headers):
+    response = client.post("/patients", headers=headers, json=VALID_PATIENT)
+    assert response.status_code == 403
+
+
+def test_role_checked_before_body():
+    """A patient with an invalid body gets 403, not a hint about the body."""
+    response = client.post(f"/patients/{AARON}/comments", headers=AARON_AS_PATIENT,
+                           json={"content": "   "})
+    assert response.status_code == 403
+
+
+# ---------------------------------------------------------------------
+# Patient list and summary
+# ---------------------------------------------------------------------
+
+def test_list_patients_pagination():
+    body = client.get("/patients?limit=3&offset=0", headers=CLINICIAN).json()
+    assert body["total"] >= 1180
+    assert len(body["items"]) == 3
+    next_page = client.get("/patients?limit=3&offset=3", headers=CLINICIAN).json()
+    first_ids = {p["patient_id"] for p in body["items"]}
+    assert not first_ids & {p["patient_id"] for p in next_page["items"]}
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=501", "offset=-1", "limit=abc"])
+def test_invalid_pagination_gets_422(query):
+    assert client.get(f"/patients?{query}", headers=CLINICIAN).status_code == 422
+
+
+def test_patient_summary():
+    body = client.get(f"/patients/{AARON}", headers=CLINICIAN).json()
+    assert body["family_name"] == "Brekke496"
+    assert body["birth_date"] == "1945-12-10"
+    assert body["source"] == "fhir"
+    assert len(body["active_conditions"]) == 5
+    # 1965-11-15T06:22:41-05:00 in the source file, returned in UTC
+    assert "1965-11-15T11:22:41Z" in [c["onset_datetime"] for c in body["active_conditions"]]
+
+
+# ---------------------------------------------------------------------
+# Clinical data
+# ---------------------------------------------------------------------
+
+def test_encounters_most_recent_first():
+    body = client.get(f"/patients/{AARON}/encounters?limit=500", headers=CLINICIAN).json()
+    assert body["total"] == 21
+    starts = [parse(e["start_datetime"]) for e in body["items"]]
+    assert starts == sorted(starts, reverse=True)
+    assert all(e["start_datetime"].endswith("Z") for e in body["items"])
+
+
+def test_observations_filtered_by_code():
+    body = client.get(f"/patients/{AARON}/observations?code=8302-2&limit=500", headers=CLINICIAN).json()
+    assert body["total"] == 10
+    for item in body["items"]:
+        assert item["code"] == "8302-2"
+        assert item["value_type"] == "quantity"
+        assert item["value_unit"] == "cm"
+        assert item["components"] == []
+
+
+def test_observations_found_by_component_code():
+    """?code=8480-6 (systolic) returns blood pressure observations with both components."""
+    body = client.get(f"/patients/{AARON}/observations?code=8480-6&limit=500", headers=CLINICIAN).json()
+    assert body["total"] == 10
+    for item in body["items"]:
+        assert item["code"] == "55284-4"
+        assert item["value_type"] == "component"
+        assert {c["component_code"] for c in item["components"]} == {"8462-4", "8480-6"}
+
+
+def test_observation_value_matches_source():
+    body = client.get(f"/patients/{AARON}/observations?code=8480-6&limit=1", headers=CLINICIAN).json()
+    systolic = next(c for c in body["items"][0]["components"] if c["component_code"] == "8480-6")
+    assert systolic["value_numeric"] == 132.47190550909062  # 22 April 2019, exact value from the file
+
+
+def test_unknown_code_returns_empty_page():
+    body = client.get(f"/patients/{AARON}/observations?code=0000-0", headers=CLINICIAN).json()
+    assert body["total"] == 0
+    assert body["items"] == []
+
+
+def test_conditions_active_and_resolved():
+    body = client.get(f"/patients/{AARON}/conditions?limit=500", headers=CLINICIAN).json()
+    assert body["total"] == 10
+    for item in body["items"]:
+        if item["clinical_status"] == "active":
+            assert item["abatement_datetime"] is None
+        else:
+            assert item["abatement_datetime"] is not None
+
+
+def test_patient_sees_same_record_as_clinician():
+    as_clinician = client.get(f"/patients/{AARON}/conditions", headers=CLINICIAN).json()
+    as_patient = client.get(f"/patients/{AARON}/conditions", headers=AARON_AS_PATIENT).json()
+    assert as_clinician == as_patient
+
+
+# ---------------------------------------------------------------------
+# Comments: reading
+# ---------------------------------------------------------------------
+
+def test_comments_most_recent_first():
+    body = client.get(f"/patients/{AARON}/comments?limit=500", headers=CLINICIAN).json()
+    times = [parse(c["comment_datetime"]) for c in body["items"]]
+    assert times == sorted(times, reverse=True)
+
+
+# ---------------------------------------------------------------------
+# Comments: refused writes (422 or 404), nothing is created
+# ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("body", [
+    {"content": ""},
+    {"content": "   "},
+    {},
+    {"content": "test", "encounter_id": AARON_ENCOUNTER, "observation_id": AARON_OBSERVATION},
+    {"content": "test", "observation_id": "not-a-real-id"},
+    {"content": "test", "author": "someone_else"},
+    {"content": "test", "comment_datetime": "2000-01-01T00:00:00Z"},
+    {"content": "test", "comment_id": 999},
+], ids=["empty", "blank", "no content", "two references", "unknown observation",
+        "extra author", "extra datetime", "extra id"])
+def test_invalid_comment_gets_422(body):
+    response = client.post(f"/patients/{AARON}/comments", headers=CLINICIAN, json=body)
+    assert response.status_code == 422
+
+
+def test_comment_on_another_patients_encounter_gets_422():
+    other_encounter = client.get(f"/patients/{OTHER}/encounters?limit=1",
+                                 headers=CLINICIAN).json()["items"][0]["encounter_id"]
+    response = client.post(f"/patients/{AARON}/comments", headers=CLINICIAN,
+                           json={"content": "test", "encounter_id": other_encounter})
+    assert response.status_code == 422
+    # Same message as for an id that does not exist: nothing is revealed
+    assert response.json()["detail"] == f"encounter_id {other_encounter} not found for this patient"
+
+
+def test_correcting_another_patients_comment_gets_422():
+    comments = client.get(f"/patients/{AARON}/comments?limit=1", headers=CLINICIAN).json()["items"]
+    if not comments:
+        pytest.skip("no comment on Aaron's record to refer to")
+    response = client.post(f"/patients/{OTHER}/comments", headers=CLINICIAN,
+                           json={"content": "test", "corrects_comment_id": comments[0]["comment_id"]})
+    assert response.status_code == 422
+
+
+def test_comment_on_unknown_patient_gets_404():
+    response = client.post(f"/patients/{UNKNOWN}/comments", headers=CLINICIAN,
+                           json={"content": "test"})
+    assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------
+# Patient registration: refused writes (422), nothing is created
+# ---------------------------------------------------------------------
+
+FUTURE = (date.today() + timedelta(days=365)).isoformat()
+
+
+@pytest.mark.parametrize("changes", [
+    {"gender": "F"},
+    {"birth_date": FUTURE},
+    {"birth_date": "not-a-date"},
+    {"family_name": "   "},
+    {"given_name": ""},
+    {"family_name": "x" * 101},
+    {"source": "fhir"},
+    {"patient_id": "chosen-by-client"},
+    {"creator": "someone_else"},
+    {"deceased_datetime": "2020-01-01T00:00:00Z"},
+], ids=["invalid gender", "future birth date", "unreadable birth date", "blank family name",
+        "empty given name", "family name too long", "extra source", "extra patient_id",
+        "extra creator", "extra deceased_datetime"])
+def test_invalid_patient_gets_422(changes):
+    response = client.post("/patients", headers=DATA_MANAGER, json={**VALID_PATIENT, **changes})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("missing", ["family_name", "given_name", "gender", "birth_date"])
+def test_patient_missing_required_field_gets_422(missing):
+    body = {k: v for k, v in VALID_PATIENT.items() if k != missing}
+    response = client.post("/patients", headers=DATA_MANAGER, json=body)
+    assert response.status_code == 422
