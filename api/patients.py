@@ -3,13 +3,13 @@ import uuid
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 from api.access import Caller, check_own_record, get_caller, require_roles
 from pipeline.timeutil import now_utc
-from api.common import ERRORS
+from api.common import ERRORS, Limit, Offset
 from api.database import engine
 from api.types import UTCDateTime
 
@@ -130,8 +130,8 @@ class PatientCreate(BaseModel):
 )
 def list_patients(
     caller: Annotated[Caller, Depends(require_roles("clinician", "data_manager"))],
-    limit: Annotated[int, Query(ge=1, le=500, description="Number of patients per page (1 to 500)")] = 50,
-    offset: Annotated[int, Query(ge=0, description="Number of patients to skip")] = 0,
+    limit: Limit = 50,
+    offset: Offset = 0,
 ):
     with engine.connect() as conn:
         total = conn.execute(text("SELECT COUNT(*) FROM patient")).scalar()

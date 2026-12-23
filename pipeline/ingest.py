@@ -227,15 +227,23 @@ def log_issues(engine, run_id, issues):
                        {"run_id": run_id, "detected_datetime": now_utc(), **issue})
 
 
+def non_negative(value):
+    """--limit must be a whole number, 0 or more."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return number
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load FHIR bundles into the EHR database.")
     parser.add_argument("--run-by", required=True, help="Name of the data manager running the pipeline")
-    parser.add_argument("--limit", type=int, help="Only process the first N files (for testing)")
+    parser.add_argument("--limit", type=non_negative, help="Only process the first N files (for testing)")
     args = parser.parse_args()
 
     engine = get_engine("pipeline")
     files = sorted(DATA_DIR.glob("*.json"))
-    if args.limit:
+    if args.limit is not None:
         files = files[:args.limit]
 
     # 1. Open the run

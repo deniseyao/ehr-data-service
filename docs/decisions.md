@@ -1068,3 +1068,12 @@ above. Fixes applied:
   data_quality_issue.
 - 15 new API tests: permissions, identity, order, the full run
   (run 9: completed, 1,180 files, no issue), filter, 404 and 422.
+
+## Small fixes after the full review (23/12/2026)
+- ingest.py --limit: 0 was read as "no limit" and loaded every file,
+  and negative numbers were accepted silently. Now 0 means no file,
+  and a negative number is refused by argparse before any run is
+  recorded.
+- GET /patients now uses the shared Limit and Offset parameters from
+  api/common.py, like every other list endpoint. Same limits (1 to
+  500, default 50); only the /docs wording is aligned.
