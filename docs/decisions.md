@@ -1077,3 +1077,22 @@ above. Fixes applied:
 - GET /patients now uses the shared Limit and Offset parameters from
   api/common.py, like every other list endpoint. Same limits (1 to
   500, default 50); only the /docs wording is aligned.
+
+## README and .env.example (23/12/2026)
+- README.md: what the project does, the permission table (including
+  the monitoring endpoints), project structure, setup from scratch
+  (environment, data, database, users, .env), running the pipeline,
+  the API and the tests, monitoring data quality, and a reset
+  procedure. Reviewed against the actual scripts before committing.
+- .env.example: the variables .env needs, with placeholder passwords,
+  so anyone cloning the repository knows what to fill in. Safe to
+  commit; .env itself stays git-ignored.
+- DB_NAME must stay "ehr": users.sql grants rights on ehr tables by
+  name. Stated in both files.
+- The reset warns that it deletes everything, including comments,
+  registered patients and the whole history of ingestion runs and
+  data quality issues.
+- Not yet tested: the reset procedure. Running it deletes the test
+  comments, the registered test patient and runs 1 to 11, and needs
+  the data to be reloaded. It will be tested if a reset is decided
+  before submission; that run will be its test.
