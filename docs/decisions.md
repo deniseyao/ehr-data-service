@@ -927,3 +927,81 @@ above. Fixes applied:
 - Checked online: code, docs, history and the three tags are present;
   .env, data/ and .venv/ are not (git-ignored).
 - Submission format not stated in the brief; asked the teacher.
+
+## Automated tests (23/12/2026)
+
+- 163 tests (pytest), run with "pytest" from the project root in
+  under 2 seconds. pytest.ini sets the project root as import path
+  and tests/ as the test folder.
+- Prerequisites for the API tests: MySQL running, .env filled in, and
+  the full dataset loaded (they check exact counts on Aaron's record,
+  e.g. 21 encounters, 10 conditions). The transformation tests need
+  nothing.
+
+### API tests (tests/test_api.py, 98 tests)
+
+- The brief's full permission table: every read endpoint x every
+  caller situation, including ownership checked before existence.
+- Identity: 401 on every endpoint without headers (even with a valid
+  body), and for a blank id, an unknown role or data_analyst (Phase 2).
+- Pagination limits; data checked against Aaron's source file (UTC
+  conversion, exact blood pressure value, search by component code).
+- Refused writes for comments and patient registration (403, 422,
+  404): blank content, several references, unknown or other-patient
+  references, extra fields, invalid gender and dates, missing,
+  blank and too-long names; role checked before the body.
+- Each 422 test also checks its reason (the refused field, or the
+  message for checks done in the code), so it cannot pass because of
+  an unrelated error.
+- The tests run against the real database. Comments and patients are
+  append-only, so no test creates one; successful creation was tested
+  by hand and verified in the database. A safeguard counts every
+  patient and comment directly in the database before and after the
+  tests, and fails if anything changed.
+- test_correcting_another_patients_comment skips itself (shown as
+  "s") if Aaron's record has no comment, e.g. after a reset.
+
+### Transformation tests (tests/test_transform.py, 65 tests)
+
+- The real data triggered no data quality issue, so the pipeline's
+  error paths never ran during ingestion. These tests use small
+  hand-made FHIR resources, valid and broken, to prove the rules of
+  pipeline_spec.md: UTC conversion (daylight saving time, crossing
+  midnight), millisecond rounding (including a carry into the next
+  minute), rejection when required fields are missing, unexpected
+  values stored and logged, unsupported shapes loaded with the field
+  empty and logged, official name, home address, MRN by code,
+  duplicate and incomplete components, whole numbers stored as floats.
+- No database is used.
+
+### Limitations
+
+- Rules that need the database (change detection, patient_mismatch,
+  missing_reference, one transaction per file) have no automated
+  tests: they were verified by the real runs (runs 1 to 10, including
+  the full re-run). Testing them automatically would need a separate
+  test database.
+- A Starlette deprecation warning (httpx2 instead of httpx in its
+  test client) does not affect results; left as is.
+
+### Purpose
+
+- Re-check every rule in seconds after any change, in particular
+  Phase 2 (new data_analyst role in access.py) and the Docker
+  deployment.
+
+## Limitations found while writing the tests (23/12/2026)
+
+- References: only the urn:uuid: form used by Synthea is stripped.
+  FHIR also allows relative references (e.g. Patient/5cbc...), common
+  in hospital feeds; they would not match the file's patient, so
+  every record of the file would be rejected and logged as
+  missing_reference. Nothing would be lost silently, but nothing
+  would load.
+- Partial dates: FHIR allows a dateTime with only a date
+  (2019-04-22) or a month (2019-04), without timezone. The pipeline
+  logs the first as unexpected_value (missing offset) although it is
+  valid, and cannot read the second (field left empty, logged).
+  Supporting them properly would require storing the precision of
+  each date. Synthea always gives full timestamps, so this data is
+  not affected.

@@ -5,16 +5,15 @@ Run from the project root:
 
 The tests run against the real database (connected as ehr_api, like the
 API). Comments and patients are append-only, so no test creates one:
-every read is checked, and every write the API must refuse (401, 403,
-422). Successful creation was tested by hand and verified in the
-database (see docs/decisions.md). A safeguard checks at the end that the
-tests wrote nothing.
+reads are checked, and writes the API must refuse (401, 403, 404, 422).
+Successful creation was tested by hand and verified in the database (see
+docs/decisions.md). A safeguard checks at the end that the tests wrote
+nothing.
 """
 from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-
 from sqlalchemy import text
 
 from api.database import engine
@@ -44,6 +43,18 @@ VALID_PATIENT = {
 def parse(value):
     """ISO 8601 datetime from a response (Z = UTC)."""
     return datetime.fromisoformat(value)
+
+
+def assert_422(response, expected):
+    """422, for the expected reason. Validation errors are listed as
+    'field: message'; checks done in the code give a single message."""
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    if isinstance(detail, str):
+        messages = [detail]
+    else:
+        messages = [f"{error['loc'][-1]}: {error['msg']}" for error in detail]
+    assert any(expected in m for m in messages), messages
 
 
 # ---------------------------------------------------------------------
@@ -113,6 +124,7 @@ def test_every_endpoint_requires_identity(method, url, body):
     response = client.request(method, url, json=body)
     assert response.status_code == 401
 
+
 # ---------------------------------------------------------------------
 # Permission table from the brief (section 4.2)
 # ---------------------------------------------------------------------
@@ -178,9 +190,14 @@ def test_list_patients_pagination():
     assert not first_ids & {p["patient_id"] for p in next_page["items"]}
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=501", "offset=-1", "limit=abc"])
-def test_invalid_pagination_gets_422(query):
-    assert client.get(f"/patients?{query}", headers=CLINICIAN).status_code == 422
+@pytest.mark.parametrize("query, expected", [
+    ("limit=0", "limit:"),
+    ("limit=501", "limit:"),
+    ("offset=-1", "offset:"),
+    ("limit=abc", "limit:"),
+], ids=["limit=0", "limit=501", "offset=-1", "limit=abc"])
+def test_invalid_pagination_gets_422(query, expected):
+    assert_422(client.get(f"/patients?{query}", headers=CLINICIAN), expected)
 
 
 def test_patient_summary():
@@ -267,20 +284,22 @@ def test_comments_most_recent_first():
 # Comments: refused writes (422 or 404), nothing is created
 # ---------------------------------------------------------------------
 
-@pytest.mark.parametrize("body", [
-    {"content": ""},
-    {"content": "   "},
-    {},
-    {"content": "test", "encounter_id": AARON_ENCOUNTER, "observation_id": AARON_OBSERVATION},
-    {"content": "test", "observation_id": "not-a-real-id"},
-    {"content": "test", "author": "someone_else"},
-    {"content": "test", "comment_datetime": "2000-01-01T00:00:00Z"},
-    {"content": "test", "comment_id": 999},
+@pytest.mark.parametrize("body, expected", [
+    ({"content": ""}, "content:"),
+    ({"content": "   "}, "content:"),
+    ({}, "content:"),
+    ({"content": "test", "encounter_id": AARON_ENCOUNTER, "observation_id": AARON_OBSERVATION},
+     "at most one"),
+    ({"content": "test", "observation_id": "not-a-real-id"},
+     "observation_id not-a-real-id not found for this patient"),
+    ({"content": "test", "author": "someone_else"}, "author:"),
+    ({"content": "test", "comment_datetime": "2000-01-01T00:00:00Z"}, "comment_datetime:"),
+    ({"content": "test", "comment_id": 999}, "comment_id:"),
 ], ids=["empty", "blank", "no content", "two references", "unknown observation",
         "extra author", "extra datetime", "extra id"])
-def test_invalid_comment_gets_422(body):
+def test_invalid_comment_gets_422(body, expected):
     response = client.post(f"/patients/{AARON}/comments", headers=CLINICIAN, json=body)
-    assert response.status_code == 422
+    assert_422(response, expected)
 
 
 def test_comment_on_another_patients_encounter_gets_422():
@@ -288,18 +307,18 @@ def test_comment_on_another_patients_encounter_gets_422():
                                  headers=CLINICIAN).json()["items"][0]["encounter_id"]
     response = client.post(f"/patients/{AARON}/comments", headers=CLINICIAN,
                            json={"content": "test", "encounter_id": other_encounter})
-    assert response.status_code == 422
     # Same message as for an id that does not exist: nothing is revealed
-    assert response.json()["detail"] == f"encounter_id {other_encounter} not found for this patient"
+    assert_422(response, f"encounter_id {other_encounter} not found for this patient")
 
 
 def test_correcting_another_patients_comment_gets_422():
     comments = client.get(f"/patients/{AARON}/comments?limit=1", headers=CLINICIAN).json()["items"]
     if not comments:
         pytest.skip("no comment on Aaron's record to refer to")
+    comment_id = comments[0]["comment_id"]
     response = client.post(f"/patients/{OTHER}/comments", headers=CLINICIAN,
-                           json={"content": "test", "corrects_comment_id": comments[0]["comment_id"]})
-    assert response.status_code == 422
+                           json={"content": "test", "corrects_comment_id": comment_id})
+    assert_422(response, f"corrects_comment_id {comment_id} not found for this patient")
 
 
 def test_comment_on_unknown_patient_gets_404():
@@ -315,27 +334,26 @@ def test_comment_on_unknown_patient_gets_404():
 FUTURE = (date.today() + timedelta(days=365)).isoformat()
 
 
-@pytest.mark.parametrize("changes", [
-    {"gender": "F"},
-    {"birth_date": FUTURE},
-    {"birth_date": "not-a-date"},
-    {"family_name": "   "},
-    {"given_name": ""},
-    {"family_name": "x" * 101},
-    {"source": "fhir"},
-    {"patient_id": "chosen-by-client"},
-    {"creator": "someone_else"},
-    {"deceased_datetime": "2020-01-01T00:00:00Z"},
+@pytest.mark.parametrize("changes, expected", [
+    ({"gender": "F"}, "gender:"),
+    ({"birth_date": FUTURE}, "birth date cannot be in the future"),
+    ({"birth_date": "not-a-date"}, "birth_date:"),
+    ({"family_name": "   "}, "family_name:"),
+    ({"given_name": ""}, "given_name:"),
+    ({"family_name": "x" * 101}, "family_name:"),
+    ({"source": "fhir"}, "source:"),
+    ({"patient_id": "chosen-by-client"}, "patient_id:"),
+    ({"creator": "someone_else"}, "creator:"),
+    ({"deceased_datetime": "2020-01-01T00:00:00Z"}, "deceased_datetime:"),
 ], ids=["invalid gender", "future birth date", "unreadable birth date", "blank family name",
         "empty given name", "family name too long", "extra source", "extra patient_id",
         "extra creator", "extra deceased_datetime"])
-def test_invalid_patient_gets_422(changes):
+def test_invalid_patient_gets_422(changes, expected):
     response = client.post("/patients", headers=DATA_MANAGER, json={**VALID_PATIENT, **changes})
-    assert response.status_code == 422
+    assert_422(response, expected)
 
 
 @pytest.mark.parametrize("missing", ["family_name", "given_name", "gender", "birth_date"])
 def test_patient_missing_required_field_gets_422(missing):
     body = {k: v for k, v in VALID_PATIENT.items() if k != missing}
-    response = client.post("/patients", headers=DATA_MANAGER, json=body)
-    assert response.status_code == 422
+    assert_422(client.post("/patients", headers=DATA_MANAGER, json=body), f"{missing}:")
