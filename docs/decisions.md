@@ -561,6 +561,9 @@ above. Fixes applied:
 - Users accept local connections only ('localhost'). The Docker
   deployment (Step 3) needs its own version: containers connect from
   another host.
+- Superseded on 23/12/2026 by "API: monitoring endpoints for the data
+  manager": ehr_api can now read (SELECT only) ingestion_run and
+  data_quality_issue.
 
 ## Full re-check before creating users (13/12/2026)
 
@@ -592,6 +595,10 @@ above. Fixes applied:
   - ehr_pipeline: UPDATE and DELETE on observation, SELECT on comment
 - The tests use "WHERE 1 = 0", so no row could change even if a
   privilege were wrongly granted.
+- Superseded on 23/12/2026 by "API: monitoring endpoints for the data
+  manager": ehr_api may now read data_quality_issue; db.py checks
+  instead that it cannot update ingestion_run or delete from
+  data_quality_issue.
 
 ## Pre-pipeline review (13/12/2026)
 
@@ -743,6 +750,8 @@ above. Fixes applied:
   so a patient cannot probe ids to learn which ones exist.
 - Tested with GET /whoami: 200 with valid headers, 401 for missing
   headers, 401 for an unknown role.
+- Extended on 23/12/2026: 404 also answers an unknown ingestion run
+  (monitoring endpoints). In every case it means "this does not exist".
 
 ## API: patient endpoints (13/12/2026)
 
@@ -1007,6 +1016,7 @@ above. Fixes applied:
   not affected.
 
 ## Pipeline: files that are not FHIR Bundles (23/12/2026)
+
 - Found in a full review: a file that was valid JSON but not a Bundle
   (or a bundle entry without a resource) made the pipeline crash. The
   run stopped as failed, and since files are read in the same order,
@@ -1032,6 +1042,7 @@ above. Fixes applied:
   files finds every record identical, no issue.
 
 ## API: monitoring endpoints for the data manager (23/12/2026)
+
 - The brief gives the data manager two jobs: run the pipeline and
   monitor data quality. The pipeline records every run in
   ingestion_run and every problem in data_quality_issue, but nothing
@@ -1041,7 +1052,7 @@ above. Fixes applied:
     outcome, files read) with its number of issues by type;
   - GET /ingestion-runs/{run_id}/issues?issue_type=: the issues of
     one run, in the order found, optionally filtered by type.
-  Paginated; 404 for an unknown run; 422 for an unknown issue type.
+    Paginated; 404 for an unknown run; 422 for an unknown issue type.
 - Data manager only: issue details can contain patient data (e.g. a
   changed value), and monitoring is the data manager's role.
 - Alternative considered: SQL queries documented in the README.

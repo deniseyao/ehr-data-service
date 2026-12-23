@@ -59,8 +59,6 @@ table, rows skipped as identical, and issues per type.
   `unexpected_value`. An unreadable date or datetime leaves the field
   empty and is logged as `unexpected_value`; if the field is required,
   the record is then rejected.
-  **(new)** A datetime without an offset is read as UTC and logged as
-  `unexpected_value`.
 - **Dates without time** (`birthDate`): stored as `DATE`, no conversion.
 - **Codings:** the first coding of a CodeableConcept is used (code,
   system, display).
@@ -178,3 +176,9 @@ and `details` written as readable text, for example:
 - Unsupported FHIR shapes are logged, not converted.
 - The data manager's identity (`--run-by`) is not verified
   (authentication is out of scope).
+- Only `urn:uuid:` references are recognized: relative references
+  (`Patient/5cbc...`) would not match the file's patient, and the
+  file's records would be rejected as `missing_reference`.
+- Partial dates (`2019-04-22`, `2019-04`), valid in FHIR, are not
+  supported: a date alone is logged as missing its offset, a month
+  alone is unreadable.
