@@ -55,6 +55,34 @@ def first_coding(concept):
     coding = codings[0] if codings else {}
     return coding.get("code"), coding.get("system"), coding.get("display")
 
+
+def bundle_resources(bundle):
+    """Resources of a FHIR Bundle -> (resources, issues, readable).
+
+    readable is False when the file is not a FHIR Bundle at all: logged as
+    parse_error, nothing in the file is loaded. In FHIR R4, an entry's
+    resource is optional (0..1): a transaction bundle can hold a request
+    without a resource, e.g. a delete. Such entries, and entries whose
+    resource has no resourceType, are skipped and logged as
+    unsupported_shape; the rest of the file is still loaded."""
+    issues = []
+    if not isinstance(bundle, dict) or bundle.get("resourceType") != "Bundle":
+        issues.append(("parse_error", "not a FHIR Bundle (resourceType must be Bundle)"))
+        return [], issues, False
+    entries = bundle.get("entry", [])
+    if not isinstance(entries, list):
+        issues.append(("parse_error", "Bundle.entry is not a list"))
+        return [], issues, False
+
+    resources = []
+    for position, entry in enumerate(entries):
+        resource = entry.get("resource") if isinstance(entry, dict) else None
+        if not isinstance(resource, dict) or not isinstance(resource.get("resourceType"), str):
+            issues.append(("unsupported_shape", f"entry {position}: no resource with a resourceType, skipped"))
+            continue
+        resources.append(resource)
+    return resources, issues, True
+
 # ---------------------------------------------------------------------
 # Patient
 # ---------------------------------------------------------------------

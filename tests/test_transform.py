@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 import pytest
 
-from pipeline.transform import (first_coding, strip_reference, to_utc,
+from pipeline.transform import (bundle_resources, first_coding, strip_reference, to_utc,
                                 transform_components, transform_condition,
                                 transform_encounter, transform_observation,
                                 transform_patient)
@@ -472,3 +472,51 @@ def test_condition_missing_required_field_rejected(field):
     row, issues = transform_condition(resource)
     assert row is None
     assert "rejected_missing_field" in issue_types(issues)
+
+
+# ---------------------------------------------------------------------
+# Bundle structure
+# ---------------------------------------------------------------------
+
+def test_bundle_resources_valid():
+    bundle = {"resourceType": "Bundle", "type": "transaction",
+              "entry": [{"resource": make_patient()}, {"resource": make_encounter()}]}
+    resources, issues, readable = bundle_resources(bundle)
+    assert readable
+    assert issues == []
+    assert [r["resourceType"] for r in resources] == ["Patient", "Encounter"]
+
+
+@pytest.mark.parametrize("bundle", [
+    [],
+    "text",
+    {"resourceType": "Patient", "id": "p1"},
+    {"resourceType": "Bundle", "entry": {"resource": {}}},
+], ids=["a list", "a string", "a resource, not a Bundle", "entry not a list"])
+def test_not_a_bundle_skipped_and_logged(bundle):
+    resources, issues, readable = bundle_resources(bundle)
+    assert not readable
+    assert resources == []
+    assert issue_types(issues) == ["parse_error"]
+
+
+def test_bundle_without_entries_is_readable_but_empty():
+    resources, issues, readable = bundle_resources({"resourceType": "Bundle", "type": "transaction"})
+    assert readable
+    assert resources == []
+    assert issues == []
+
+
+@pytest.mark.parametrize("entry", [
+    {"request": {"method": "DELETE", "url": "Observation/o1"}},
+    {"resource": "text"},
+    {"resource": {"id": "x1"}},
+    "text",
+], ids=["request without resource (valid FHIR)", "resource not an object",
+        "resource without resourceType", "entry not an object"])
+def test_entry_without_usable_resource_skipped_rest_loaded(entry):
+    bundle = {"resourceType": "Bundle", "entry": [entry, {"resource": make_patient()}]}
+    resources, issues, readable = bundle_resources(bundle)
+    assert readable
+    assert [r["resourceType"] for r in resources] == ["Patient"]
+    assert issue_types(issues) == ["unsupported_shape"]

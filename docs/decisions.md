@@ -1005,3 +1005,28 @@ above. Fixes applied:
   Supporting them properly would require storing the precision of
   each date. Synthea always gives full timestamps, so this data is
   not affected.
+
+## Pipeline: files that are not FHIR Bundles (23/12/2026)
+- Found in a full review: a file that was valid JSON but not a Bundle
+  (or a bundle entry without a resource) made the pipeline crash. The
+  run stopped as failed, and since files are read in the same order,
+  every re-run crashed on the same file: the files after it could
+  never be loaded. The spec promised that unreadable files are
+  skipped; it was only true for invalid JSON.
+- Now each file's structure is checked first (bundle_resources in
+  transform.py):
+  - not a Bundle (wrong resourceType) or Bundle.entry not a list:
+    logged as parse_error, file skipped, the run goes on;
+  - an entry without a usable resource (no resource, or no
+    resourceType): logged as unsupported_shape, entry skipped, the
+    rest of the file is loaded.
+- Why entries are skipped rather than the file rejected: in FHIR R4,
+  Bundle.entry.resource is optional (0..1). An entry holds either a
+  resource or information about one; a transaction bundle (the type
+  Synthea produces) can hold a request without a resource, such as a
+  delete. Such an entry is valid FHIR, not a broken file.
+- Database errors are not caught: they still stop the run as failed,
+  as the spec says for a crash of the pipeline itself.
+- Verified: 10 new tests (173 in total, all passing); the check run on
+  the 1,180 real files finds no issue (527,113 resources); run 11 on 3
+  files finds every record identical, no issue.

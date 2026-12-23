@@ -14,8 +14,8 @@ from pathlib import Path
 from sqlalchemy import text
 
 from db import get_engine
-from transform import (transform_components, transform_condition, transform_encounter,
-                       transform_observation, transform_patient)
+from transform import (bundle_resources, transform_components, transform_condition,
+                       transform_encounter, transform_observation, transform_patient)
 from timeutil import now_utc
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "fhir"
@@ -116,7 +116,6 @@ def check_encounter_link(conn, row, valid_encounters, resource_type, id_column, 
 
 def process_file(conn, file_name, bundle, run_id, stats, issues):
     """Load one bundle. Runs inside the file's transaction."""
-    resources = [e["resource"] for e in bundle.get("entry", [])]
 
     def add_issue(resource_type, resource_id, issue_type, details):
         issues.append({
@@ -126,6 +125,14 @@ def process_file(conn, file_name, bundle, run_id, stats, issues):
             "issue_type": issue_type,
             "details": details,
         })
+
+    # --- Bundle structure: a file that is not a Bundle is skipped, never a crash
+    resources, bundle_issues, readable = bundle_resources(bundle)
+    for issue_type, details in bundle_issues:
+        add_issue("Bundle", None, issue_type, details)
+    if not readable:
+        stats["files not readable as a FHIR Bundle"] += 1
+        return
 
     # --- Patient: exactly one per file
     patients = [r for r in resources if r["resourceType"] == "Patient"]

@@ -35,7 +35,13 @@ table, rows skipped as identical, and issues per type.
 
 - Each file is processed in **one transaction**: either all its records are
   committed, or none are. A partial patient can never appear.
-- A file that cannot be read as JSON is logged as `parse_error` and skipped.
+- A file that cannot be read as JSON, or that is not a FHIR Bundle (wrong
+  `resourceType`, or `entry` not a list), is logged as `parse_error` and
+  skipped. The run goes on with the next file.
+- An entry without a usable resource (no resource, or no `resourceType`)
+  is skipped and logged as `unsupported_shape`; the rest of the file is
+  loaded. In FHIR R4 an entry's resource is optional (0..1): a transaction
+  bundle can hold a request without a resource, such as a delete.
 - A file that does not contain exactly one Patient resource is logged as
   `rejected_missing_field` and not loaded.
 - Resources are processed in dependency order: Patient, Encounter,
