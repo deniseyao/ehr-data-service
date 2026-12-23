@@ -15,6 +15,9 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from sqlalchemy import text
+
+from api.database import engine
 from api.main import app
 
 client = TestClient(app)
@@ -48,10 +51,12 @@ def parse(value):
 # ---------------------------------------------------------------------
 
 def count_records():
-    patients = client.get("/patients?limit=1", headers=CLINICIAN).json()["total"]
-    aaron_comments = client.get(f"/patients/{AARON}/comments?limit=1", headers=CLINICIAN).json()["total"]
-    other_comments = client.get(f"/patients/{OTHER}/comments?limit=1", headers=CLINICIAN).json()["total"]
-    return patients, aaron_comments, other_comments
+    """Count every patient and every comment directly in the database, so a
+    write anywhere (not only on the patients the tests use) is detected."""
+    with engine.connect() as conn:
+        patients = conn.execute(text("SELECT COUNT(*) FROM patient")).scalar()
+        comments = conn.execute(text("SELECT COUNT(*) FROM comment")).scalar()
+    return patients, comments
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -91,6 +96,22 @@ def test_docs_available():
 def test_unknown_caller_gets_401(headers):
     assert client.get("/patients", headers=headers).status_code == 401
 
+
+@pytest.mark.parametrize("method, url, body", [
+    ("GET", "/patients", None),
+    ("GET", f"/patients/{AARON}", None),
+    ("GET", f"/patients/{AARON}/encounters", None),
+    ("GET", f"/patients/{AARON}/observations", None),
+    ("GET", f"/patients/{AARON}/conditions", None),
+    ("GET", f"/patients/{AARON}/comments", None),
+    ("POST", "/patients", VALID_PATIENT),
+    ("POST", f"/patients/{AARON}/comments", {"content": "should be refused"}),
+], ids=["list patients", "summary", "encounters", "observations", "conditions",
+        "comments", "register patient", "add comment"])
+def test_every_endpoint_requires_identity(method, url, body):
+    """Without identity headers, every endpoint answers 401, even with a valid body."""
+    response = client.request(method, url, json=body)
+    assert response.status_code == 401
 
 # ---------------------------------------------------------------------
 # Permission table from the brief (section 4.2)
