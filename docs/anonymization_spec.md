@@ -49,7 +49,9 @@ against this attacker.
   database) and `pipeline/research_users.sql` (the two users), each run
   once as root, after the Phase 1 scripts.
 - Each run:
-  1. builds the new extract in memory, with new random pseudonyms and
+  1. reads the source in one read transaction, so it sees one consistent
+     snapshot even if the pipeline loads data at the same time; then
+     builds the new extract in memory, with new random pseudonyms and
      new date shifts;
   2. measures it (section 8); if a target is missed, the run fails,
      names the classes that are too small, and replaces nothing;
@@ -57,8 +59,15 @@ against this attacker.
      analyst never sees a half-built extract;
   4. writes its `extract_run` row and the missingness summary.
   A failed run writes its `extract_run` row too (status failed, with the
-  reason), so every run is traceable. The row is written once, at the
-  end: the anonymizer needs no UPDATE right.
+  reason), so every run is traceable. The reason is the privacy-check
+  message (classes as age band, gender and death status, never ids) or
+  only the error type (for example IntegrityError): a raw database error
+  can quote an id. A population under 5 patients fails the same way.
+  Two simultaneous runs are serialized by MySQL's locks; the last one
+  wins. The `extract_run` row is written once, at the end: the
+  anonymizer needs no UPDATE right. The option `--show-errors` prints
+  the full error on screen for the data manager, who may see the
+  clinical data; it is never stored.
 - Pseudonyms and shifts come from Python's `secrets` module, never from
   `random` (predictable from its seed). They are never stored: no
   mapping, no shift table. Tests pass a fixed generator instead.
@@ -105,20 +114,26 @@ Each kind of analysis uses the least identifying data that serves it
   age at each event.
 - **Band merging:** within each gender and death status, a band with
   fewer than 5 patients merges with the next older band (e.g. 20-49),
-  until every class has at least 5 patients.
+  until every class has at least 5 patients; bands still under 5 at the
+  oldest end join the group before them (e.g. 70+). A gender and death
+  status with fewer than 5 patients in total fails the run.
 - **Date shifting:** every date of a patient moves backward by the same
   random number of whole weeks, from 0 to 52, different for each patient.
   Intervals, durations, order of events and weekdays stay exact; no
   shifted date falls after the extract date.
 - **Durations:** encounter length (minutes) and condition duration
-  (days), unaffected by the shift.
-- **Rare codes:** a code held by fewer than 5 patients in the extract is
-  withheld, in every coded field: condition codes, encounter types,
-  reasons and discharge dispositions, observation codes, observation
-  coded values, component codes. The code becomes `withheld`, the label
-  "Rare code (detail withheld)".
+  (days), unaffected by the shift. A negative duration (end before
+  start) is kept as it is: it is a data anomaly the analyst should see.
+- **Rare codes:** a code held by fewer than 5 patients in its field of
+  the extract is withheld, in every coded field: condition codes,
+  encounter classes, types, reasons and discharge dispositions,
+  observation codes, observation coded values, component codes. The code
+  becomes `withheld`, the label "Rare code (detail withheld)", and the
+  code system is kept. Statuses and categories are exempt: small FHIR
+  value sets, not identifying.
 - **Rounding:** numeric values of observations and components, to 3
-  significant digits (173.9018914 becomes 174; 0.85312 becomes 0.853).
+  significant digits but never fewer than whole units (173.9018914
+  becomes 174; 0.85312 becomes 0.853; 1771.07 becomes 1771, not 1770).
 - **Pseudonyms** are random, not hashes: a hash of a known id can be
   recomputed by anyone holding the ids, and matched back.
 
@@ -155,8 +170,8 @@ Each kind of analysis uses the least identifying data that serves it
   totals are published: a total minus the visible cells would reveal a
   suppressed cell.
 - Codes withheld in the patient-level tables are withheld in the counts
-  too, grouped into one `withheld` row per year (itself suppressed below
-  5): even "fewer than 5" would reveal that a rare diagnosis occurred.
+  too, grouped into one `withheld` row per year and code system (itself
+  suppressed below 5): even "fewer than 5" would reveal that a rare diagnosis occurred.
 - No pseudonyms: counts cannot be linked to patients.
 
 ## 7. Not applied, deliberately
@@ -204,11 +219,14 @@ failure reason, and row counts per table.
 - No identifier or traceability column exists in `ehr_research`.
 - No pseudonym equals a real id.
 - One shift per patient: intervals between a patient's events are
-  unchanged; no shifted date is after the extract date.
+  unchanged; no shifted date is after the extract date. Tested on the
+  build with hand-made data: on the real extract it cannot be checked,
+  by design, since no mapping or shift is stored. The real extract is
+  checked for durations matching the shifted dates.
 - k >= 5 on every published extract; a run that misses it replaces
   nothing.
 - Rare codes withheld in every coded field; social-history and free text
-  absent; values rounded.
+  absent; values rounded, never below whole units.
 - Counts below 5 suppressed; no totals.
 - `ehr_analyst` is refused on the `ehr` database; `ehr_anonymizer` is
   refused on patient names.

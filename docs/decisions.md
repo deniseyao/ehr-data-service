@@ -1171,3 +1171,42 @@ above. Fixes applied:
   ehr.observation or ehr.comment for the anonymizer, nothing on ehr
   for the analyst); db.py: 5 users connect, 14 forbidden operations
   refused; 188 tests still pass.
+
+
+## Phase 2: anonymization script (24/12/2026)
+
+- Two files, like transform.py and ingest.py: pipeline/anonymize_rules.py
+  holds every rule as a pure function, plus build_extract() which applies
+  them to rows already read (testable without a database);
+  pipeline/anonymize.py reads, writes and records the run.
+- Refinements from the checklist (analysis record, round 14), added to
+  the spec before coding: rounding never below whole units (35
+  NT-proBNP values would have lost their units: 1771.07 to 1770);
+  encounter class under the rare-code rule; the source read in one
+  REPEATABLE READ transaction (one snapshot); failure_reason holds only
+  the error type or the privacy-check message.
+- Found while coding: the oldest bands left under 5 join the group
+  before them (the merge rule only said "next older"); the withheld
+  row of the diagnosis counts is per year and code system (the primary
+  key includes the system); --show-errors prints the full error on
+  screen only; "one shift per patient" is tested on the build, since
+  the real extract keeps no mapping to check it against.
+- Components are read through a join with the view, so components of
+  hidden observations are never read.
+- Checked before handing over, on the real files in a separate
+  environment (same transformation, social-history removed as the view
+  does): build in 4 to 5 seconds; 1,180 patients, 46,868 encounters,
+  259,401 observations, 25,684 components, 8,766 conditions; k = 5,
+  l = 19, alpha = 1.0, t = 0.68, 85 withheld codes; 43 rule tests pass.
+- Findings from those measures, reported, not enforced (section 8):
+  alpha = 1.0 comes from Normal pregnancy (58 of 59 women aged 30-39
+  alive, 5 of 5 deceased women 20-39) and Viral sinusitis (8 of 8
+  deceased girls 0-19): common conditions of the group, which the
+  analyst could guess from age and gender alone. The suppressed cell
+  share (71%) is driven by the sparse old years (records go back to
+  birth); since 2010, 16 of 351 encounter cells are suppressed.
+- Verified on the project machine: 231 tests passed and 7 skipped
+  before the first run; extract 1 completed (1,181 patients including
+  the API test patient, the same row counts and measures as above);
+  then 238 tests passed, including the 7 on the real extract.
+
