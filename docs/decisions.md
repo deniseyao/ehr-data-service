@@ -1131,3 +1131,43 @@ above. Fixes applied:
   first measured per record (alpha 0.37) instead of per patient (0.98);
   k-anonymity's coverage first overstated; one-decimal rounding and
   age at the extract date rejected after measurement.
+
+## Phase 2: research database and users (24/12/2026)
+- pipeline/research_schema.sql: the view ehr.v_anonymizer_observation
+  and the database ehr_research (extract history, missingness summary,
+  five patient-level tables, two count tables). Phase 1 conventions on
+  every table: InnoDB, utf8mb4_bin, named constraints, DATETIME(3),
+  indexes for the analyst's filters (patient, code).
+- pipeline/research_users.sql, separate from users.sql so that each
+  script runs exactly once: ehr_anonymizer and ehr_analyst.
+- Least privilege and minimization at the source (GDPR articles 5 and
+  25): the anonymizer reads observations only through the view, which
+  excludes the social-history rows and the free text, and has
+  column-level grants elsewhere (no names, addresses, phones, MRNs,
+  ingestion_run_id, no source since test records go with the reset).
+  The analyst reads the research database only.
+- Two levels, as in Phase 1: a CHECK constraint refuses any visible
+  count under 5.
+- Found while writing the tables: components need their own id (two
+  rare components of one observation both become withheld), and rare
+  codes must be withheld in the counts too (even "fewer than 5"
+  reveals that a rare diagnosis occurred). Both added to the spec.
+- extract_run is written once per run, completed or failed (failures
+  recorded from the script's finally block), so the anonymizer needs no
+  UPDATE right. Limitation: a run stopped from outside can go
+  unrecorded.
+- Limitation: the API process holds both the ehr_api and the
+  ehr_analyst credentials.
+- No change to the clinical database except the view: every Phase 2
+  value is computed from columns Phase 1 already stores (checked: 19
+  cause of death observations, 528 social-history, 180 deceased
+  patients, 447 free-text values).
+- db.py: roles anonymizer and analyst (connected to RESEARCH_DB_NAME);
+  seven new forbidden operations checked.
+- Verified: research_schema.sql and research_users.sql run as root
+  without error; 9 research tables, the view, 5 CHECK constraints;
+  259,401 observations visible through the view (259,929 minus the
+  528 social-history ones); SHOW GRANTS as designed (no grant on
+  ehr.observation or ehr.comment for the anonymizer, nothing on ehr
+  for the analyst); db.py: 5 users connect, 14 forbidden operations
+  refused; 188 tests still pass.

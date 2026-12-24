@@ -35,12 +35,19 @@ against this attacker.
   `pipeline/anonymize.py --run-by <name>`, run by the data manager.
 - Database users (least privilege):
   - `ehr_anonymizer`: column-level SELECT on patient (patient_id, gender,
-    birth_date, deceased_datetime, source, creation_datetime only);
-    SELECT on encounter, observation, observation_component and
-    patient_condition; never on comment or the pipeline tables. SELECT,
-    INSERT and DELETE on the extract tables, a derived copy rebuilt at
-    each run, not the legal record.
+    birth_date, deceased_datetime, creation_datetime only), encounter and
+    patient_condition (never ingestion_run_id); SELECT on
+    observation_component; observations only through the view
+    `ehr.v_anonymizer_observation`, which excludes the social-history rows
+    and the free text, so the anonymizer cannot read what it must always
+    discard. Never comment or the pipeline tables. SELECT, INSERT and
+    DELETE on the extract tables, a derived copy rebuilt at each run, not
+    the legal record; SELECT and INSERT only on `extract_run` and
+    `extract_missingness`, whose history is never changed.
   - `ehr_analyst`: SELECT only, on `ehr_research` only.
+- Scripts: `pipeline/research_schema.sql` (the view and the research
+  database) and `pipeline/research_users.sql` (the two users), each run
+  once as root, after the Phase 1 scripts.
 - Each run:
   1. builds the new extract in memory, with new random pseudonyms and
      new date shifts;
@@ -48,7 +55,10 @@ against this attacker.
      names the classes that are too small, and replaces nothing;
   3. otherwise replaces the extract in **one transaction**, so the
      analyst never sees a half-built extract;
-  4. appends a row to `extract_run` and the missingness summary.
+  4. writes its `extract_run` row and the missingness summary.
+  A failed run writes its `extract_run` row too (status failed, with the
+  reason), so every run is traceable. The row is written once, at the
+  end: the anonymizer needs no UPDATE right.
 - Pseudonyms and shifts come from Python's `secrets` module, never from
   `random` (predictable from its seed). They are never stored: no
   mapping, no shift table. Tests pass a fixed generator instead.
@@ -124,7 +134,9 @@ Each kind of analysis uses the least identifying data that serves it
   code_system, code_display, effective_datetime, issued_datetime,
   value_type, value_numeric, value_unit, value_unit_code,
   value_unit_system, value_code, value_system, value_display
-- `research_observation_component`: observation_pid, component_code,
+- `research_observation_component`: component_id (own number: two rare
+  components of one observation can both become `withheld`),
+  observation_pid, component_code,
   component_system, component_display, value_numeric, value_unit,
   value_unit_code, value_unit_system
 - `research_condition`: condition_pid, patient_pid, encounter_pid, code,
@@ -137,8 +149,14 @@ Each kind of analysis uses the least identifying data that serves it
 - `count_diagnoses_by_year`: year (real calendar), condition code and
   label, count
 - Computed from the real dates, before shifting.
-- A count below 5 is shown as "fewer than 5". No totals are published:
-  a total minus the visible cells would reveal a suppressed cell.
+- A count below 5 is shown as "fewer than 5" (count empty, suppressed =
+  true). A CHECK constraint makes MySQL refuse a visible count under 5,
+  so the rule is enforced by the database as well as by the code. No
+  totals are published: a total minus the visible cells would reveal a
+  suppressed cell.
+- Codes withheld in the patient-level tables are withheld in the counts
+  too, grouped into one `withheld` row per year (itself suppressed below
+  5): even "fewer than 5" would reveal that a rare diagnosis occurred.
 - No pseudonyms: counts cannot be linked to patients.
 
 ## 7. Not applied, deliberately
@@ -216,6 +234,11 @@ failure reason, and row counts per table.
   hospital.
 - One age band per patient: children's growth measurements (7,192 for
   369 patients) cannot be read against age.
+- A run stopped from outside (computer switched off) can leave no
+  `extract_run` row; every failure the script itself detects is recorded.
+- The API process holds both the `ehr_api` and the `ehr_analyst`
+  credentials: a compromise of the API would expose both. A real
+  deployment would run the research endpoints as a separate service.
 
 ## 12. Out of scope
 

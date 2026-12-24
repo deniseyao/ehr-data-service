@@ -10,13 +10,18 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
 # Each part of the project connects with its own database user
-ROLES = ("admin", "pipeline", "api")
+ROLES = ("admin", "pipeline", "api", "anonymizer", "analyst")
+
+# Phase 2 users work in the research database; they reach the clinical
+# database only through fully qualified names (ehr.patient), if granted
+RESEARCH_ROLES = ("anonymizer", "analyst")
 
 
 def get_engine(role):
     """Create a SQLAlchemy engine for one database user.
 
-    role: "admin" (schema setup), "pipeline" (data loading) or "api" (REST API).
+    role: "admin" (schema setup), "pipeline" (data loading), "api" (REST API),
+    "anonymizer" (builds the research extract) or "analyst" (reads it).
     The matching credentials are read from .env (e.g. PIPELINE_DB_USER).
     """
     if role not in ROLES:
@@ -34,7 +39,7 @@ def get_engine(role):
         password=password,
         host=os.getenv("DB_HOST"),
         port=int(os.getenv("DB_PORT")),
-        database=os.getenv("DB_NAME"),
+        database=os.getenv("RESEARCH_DB_NAME" if role in RESEARCH_ROLES else "DB_NAME"),
         query={"charset": "utf8mb4"},
     )
     return create_engine(url)
@@ -57,6 +62,15 @@ if __name__ == "__main__":
         ("pipeline", "UPDATE observation SET status = status WHERE 1 = 0"),
         ("pipeline", "DELETE FROM observation WHERE 1 = 0"),
         ("pipeline", "SELECT COUNT(*) FROM comment"),
+        # Phase 2: the anonymizer cannot read what it must never see
+        ("anonymizer", "SELECT family_name FROM ehr.patient LIMIT 1"),
+        ("anonymizer", "SELECT value_string FROM ehr.observation LIMIT 1"),
+        ("anonymizer", "SELECT COUNT(*) FROM ehr.comment"),
+        ("anonymizer", "DELETE FROM extract_run WHERE 1 = 0"),
+        # Phase 2: the analyst reads the research database only
+        ("analyst", "SELECT COUNT(*) FROM ehr.patient"),
+        ("analyst", "DELETE FROM research_patient WHERE 1 = 0"),
+        ("analyst", "INSERT INTO extract_missingness SELECT * FROM extract_missingness WHERE 1 = 0"),
     ]
     print()
     for role, sql in checks:
