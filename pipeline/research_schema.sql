@@ -1,7 +1,7 @@
 -- =====================================================================
 -- EHR data service: research database for the data analyst (Phase 2)
--- Rules: docs/anonymization_spec.md. Run once, as root, AFTER schema.sql,
--- and BEFORE the research section of users.sql.
+-- Rules: docs/anonymization_spec.md. Run once, as root, AFTER schema.sql
+-- and users.sql, and BEFORE research_users.sql.
 -- Every table uses the Phase 1 conventions: InnoDB, utf8mb4 with
 -- utf8mb4_bin collation, named constraints, DATETIME(3) in UTC.
 -- =====================================================================
@@ -50,8 +50,10 @@ CREATE TABLE ehr_research.extract_run (
     components            INT,
     conditions            INT,
     k_anonymity           INT,
-    l_diversity           INT,
-    alpha_max             DOUBLE,
+    l_diversity           INT,                        -- distinct l
+    l_entropy             DOUBLE,                     -- entropy l (course)
+    alpha_max             DOUBLE,                     -- per patient
+    alpha_records         DOUBLE,                     -- per record (course)
     t_closeness           DOUBLE,
     suppressed_cell_share DOUBLE,
     withheld_codes        INT,

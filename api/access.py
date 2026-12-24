@@ -2,8 +2,12 @@
 
 Authentication is out of scope: callers state who they are in two headers,
 X-User-Id and X-User-Role. Error codes:
-- 401: identity missing or role unknown
+- 401: identity missing or role unknown. As RFC 9110 requires, every 401
+  carries a WWW-Authenticate header naming how to identify (the two headers).
 - 403: role not allowed, or a patient asking for another patient's record
+Every data endpoint lists the roles it allows (require_roles): a role is
+never allowed by default, so adding a role cannot open an endpoint by
+mistake.
 """
 from dataclasses import dataclass
 from typing import Annotated
@@ -11,6 +15,12 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, status
 
 ROLES = ("clinician", "patient", "data_manager")
+
+# Roles that may read one patient's record (the patient: own record only)
+RECORD_READERS = ("clinician", "patient", "data_manager")
+
+# RFC 9110: a 401 response must say how to identify
+WWW_AUTHENTICATE = {"WWW-Authenticate": 'X-User-Headers realm="ehr", headers="X-User-Id X-User-Role"'}
 
 
 @dataclass(frozen=True)
@@ -28,10 +38,12 @@ def get_caller(
     """Read the caller's identity from the request headers."""
     if not x_user_id or not x_user_id.strip() or not x_user_role:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            "Missing X-User-Id or X-User-Role header")
+                            "Missing X-User-Id or X-User-Role header",
+                            headers=WWW_AUTHENTICATE)
     if x_user_role not in ROLES:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            f"Unknown role '{x_user_role}'. Expected one of: {', '.join(ROLES)}")
+                            f"Unknown role '{x_user_role}'. Expected one of: {', '.join(ROLES)}",
+                            headers=WWW_AUTHENTICATE)
     return Caller(user_id=x_user_id.strip(), role=x_user_role)
 
 

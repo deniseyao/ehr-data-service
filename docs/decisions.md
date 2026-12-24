@@ -1230,3 +1230,39 @@ above. Fixes applied:
   several conditions, and the attack question is what share of a class's
   patients have a condition (round 11 of the analysis record).
 
+
+## Fixes from the whole-project cross-check (24/12/2026)
+
+Cross-check of every file against the brief, the course slides (chapter
+3), RFC 9110, the OWASP API Security Top 10 (2023), the GDPR and CNIL.
+Recorded in the project record (findings F1 to F15).
+
+- Role checks (F1): five GET endpoints (summary, encounters,
+  observations, conditions, comments) checked only that a patient asked
+  for their own record. Any other known role passed, so adding the
+  data_analyst role would have given it identified records (OWASP
+  API5:2023, broken function level authorization). Each now lists its
+  roles (RECORD_READERS: clinician, patient, data_manager). A test adds
+  a new role and checks it gets 403 on all 10 endpoints. Supersedes
+  nothing; the 13/12 entry "API: data_analyst role" still holds until
+  part 3 adds the role.
+- 401 responses (F13): RFC 9110 requires a WWW-Authenticate header on
+  every 401. It now names the two identity headers; tested on all 10
+  endpoints.
+- Privacy measures (F14): the course defines entropy l-diversity and
+  (alpha, k) per record. Both are now computed and recorded in
+  extract_run (l_entropy, alpha_records) next to the distinct l and the
+  patient-level alpha. Measured on the real files: entropy l 12.56
+  (pyCANON: 12, its whole part), alpha per record 0.2209 (pyCANON
+  0.2209), alpha per patient 1.0.
+- Missing test (F15): "ehr_analyst is refused on ehr" was checked by
+  db.py only; now an automated test too.
+- research_schema.sql: header corrected (run before research_users.sql);
+  two new extract_run columns. The existing database needs one ALTER
+  TABLE (README part 4 will cover setup from scratch).
+- Verified on the project machine: ALTER TABLE added l_entropy and
+  alpha_records to extract_run; 249 tests passed; extract 2 completed
+  with the same row counts as extract 1 and l_entropy 12.5583,
+  alpha_records 0.2209 (k 5, l 19, alpha per patient 1.0, t 0.6792,
+  85 withheld codes, unchanged).
+

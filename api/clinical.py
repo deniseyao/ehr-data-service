@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import bindparam, text
 
-from api.access import Caller, check_own_record, get_caller
+from api.access import RECORD_READERS, Caller, check_own_record, require_roles
 from api.common import ERRORS_WITH_404, Limit, Offset, ensure_patient_exists
 from api.database import engine
 from api.types import UTCDateTime
@@ -127,7 +127,7 @@ COMPONENT_COLUMNS = ", ".join(Component.model_fields)
 )
 def list_encounters(
     patient_id: str,
-    caller: Annotated[Caller, Depends(get_caller)],
+    caller: Annotated[Caller, Depends(require_roles(*RECORD_READERS))],
     limit: Limit = 50,
     offset: Offset = 0,
 ):
@@ -159,7 +159,7 @@ def list_encounters(
 )
 def list_observations(
     patient_id: str,
-    caller: Annotated[Caller, Depends(get_caller)],
+    caller: Annotated[Caller, Depends(require_roles(*RECORD_READERS))],
     code: Annotated[str | None, Query(description="LOINC code, e.g. 8302-2 (body height)")] = None,
     limit: Limit = 50,
     offset: Offset = 0,
@@ -212,7 +212,7 @@ def list_observations(
 )
 def list_conditions(
     patient_id: str,
-    caller: Annotated[Caller, Depends(get_caller)],
+    caller: Annotated[Caller, Depends(require_roles(*RECORD_READERS))],
     limit: Limit = 50,
     offset: Offset = 0,
 ):

@@ -123,9 +123,35 @@ def test_unknown_caller_gets_401(headers):
 ], ids=["list patients", "summary", "encounters", "observations", "conditions",
         "comments", "register patient", "add comment", "ingestion runs", "run issues"])
 def test_every_endpoint_requires_identity(method, url, body):
-    """Without identity headers, every endpoint answers 401, even with a valid body."""
+    """Without identity headers, every endpoint answers 401, even with a valid body,
+    with the WWW-Authenticate header RFC 9110 requires on a 401."""
     response = client.request(method, url, json=body)
     assert response.status_code == 401
+    assert "X-User-Id" in response.headers["WWW-Authenticate"]
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("GET", "/patients", None),
+    ("GET", f"/patients/{AARON}", None),
+    ("GET", f"/patients/{AARON}/encounters", None),
+    ("GET", f"/patients/{AARON}/observations", None),
+    ("GET", f"/patients/{AARON}/conditions", None),
+    ("GET", f"/patients/{AARON}/comments", None),
+    ("POST", "/patients", VALID_PATIENT),
+    ("POST", f"/patients/{AARON}/comments", {"content": "should be refused"}),
+    ("GET", "/ingestion-runs", None),
+    ("GET", f"/ingestion-runs/{FULL_RUN}/issues", None),
+], ids=["list patients", "summary", "encounters", "observations", "conditions",
+        "comments", "register patient", "add comment", "ingestion runs", "run issues"])
+def test_a_new_role_is_allowed_nowhere_by_default(monkeypatch, method, url, body):
+    """A role added to the API (e.g. data_analyst) gets 403 on every existing
+    endpoint until an endpoint lists it: no role is allowed by default
+    (OWASP API5:2023, broken function level authorization)."""
+    from api import access
+    monkeypatch.setattr(access, "ROLES", access.ROLES + ("new_role",))
+    response = client.request(method, url, json=body,
+                              headers={"X-User-Id": "someone", "X-User-Role": "new_role"})
+    assert response.status_code == 403
 
 
 # ---------------------------------------------------------------------

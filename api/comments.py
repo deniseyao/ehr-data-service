@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 
-from api.access import Caller, check_own_record, get_caller, require_roles
+from api.access import RECORD_READERS, Caller, check_own_record, require_roles
 from api.common import ERRORS_WITH_404, Limit, Offset, ensure_patient_exists
 from api.database import engine
 from api.types import UTCDateTime
@@ -100,7 +100,7 @@ REFERENCES = {
 )
 def list_comments(
     patient_id: str,
-    caller: Annotated[Caller, Depends(get_caller)],
+    caller: Annotated[Caller, Depends(require_roles(*RECORD_READERS))],
     limit: Limit = 50,
     offset: Offset = 0,
 ):

@@ -191,8 +191,10 @@ Quasi-identifiers: age band, gender, deceased.
 | Measure | Target |
 | --- | --- |
 | k-anonymity on patients | k >= 5, enforced (measured: 5) |
-| l-diversity on conditions, patient level | reported |
-| Largest share of one condition in a class (alpha), patient level | reported |
+| l-diversity on conditions (distinct) | reported |
+| Entropy l-diversity on conditions (course slide 99) | reported |
+| Largest share of one condition among a class's records (alpha, course slide 97) | reported |
+| Largest share of a class's patients with one condition (alpha, patient level, stricter) | reported |
 | t-closeness on conditions | reported, not enforced: age groups have different diseases, and a low t would erase age patterns |
 | Share of suppressed count cells | reported |
 | Number of withheld rare codes | reported |
@@ -200,7 +202,7 @@ Quasi-identifiers: age band, gender, deceased.
 Computed in the project's own code from the course definitions, and
 cross-checked once with pyCANON in a separate environment (pyCANON
 cannot install on Python 3.14 for Windows). Result on extract 1: k, l
-and t identical; alpha differs only by definition (pyCANON counts rows,
+and t identical; entropy l 12.56 (pyCANON gives the whole part, 12); alpha differs only by definition (pyCANON counts rows,
 the script counts patients). Export: `pipeline/export_crosscheck.py`.
 
 `extract_run` also records: who ran it, with which role, when, status,

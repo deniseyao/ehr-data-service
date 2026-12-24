@@ -5,6 +5,7 @@ whole build on small hand-made data whose answers are known.
 Part 2, on the real extract: run after `python pipeline/anonymize.py`;
 skipped while no extract has been completed.
 """
+import math
 import random
 from datetime import date, datetime, timedelta
 
@@ -185,16 +186,21 @@ def test_measures_hand_example():
     qi = {"a1": "A", "a2": "A", "a3": "A", "b1": "B", "b2": "B"}
     codes = {"a1": {"x"}, "a2": {"x", "y"}, "a3": {"x"}, "b1": {"y"}, "b2": {"z"}}
     assert k_anonymity(qi) == 2
-    l_value, alpha, t_value = condition_measures(qi, codes)
-    assert l_value == 2                       # A: x, y; B: y, z
-    assert alpha == 1.0                       # every patient of A has x
+    m = condition_measures(qi, codes)
+    assert m["l_diversity"] == 2              # A: x, y; B: y, z
+    # Records (patient-condition pairs): A has x, x, y, x; B has y, z
+    assert m["alpha_records"] == 0.75         # x is 3 of A's 4 records
+    assert m["alpha_patients"] == 1.0         # every patient of A has x
+    # Entropy: A = -(0.75 ln 0.75 + 0.25 ln 0.25) = 0.5623; B = ln 2
+    assert m["l_entropy"] == pytest.approx(math.exp(0.5623351446))
     # Overall x 3/6, y 2/6, z 1/6. A: x 3/4, y 1/4 -> 0.25. B: y 1/2, z 1/2 -> 0.5
-    assert t_value == pytest.approx(0.5)
+    assert m["t_closeness"] == pytest.approx(0.5)
 
 
 def test_class_without_conditions_has_l_zero():
-    l_value, alpha, t_value = condition_measures({"a": "A", "b": "B"}, {"a": {"x"}})
-    assert (l_value, alpha, t_value) == (0, 1.0, 0.0)
+    m = condition_measures({"a": "A", "b": "B"}, {"a": {"x"}})
+    assert m["l_diversity"] == 0 and m["l_entropy"] == 0.0
+    assert (m["alpha_records"], m["alpha_patients"], m["t_closeness"]) == (1.0, 1.0, 0.0)
 
 
 # ---------------------------------------------------------------------
@@ -445,6 +451,22 @@ def test_extract_dates_consistent_and_not_after_extract(research):
                         "TIMESTAMPDIFF(SECOND, start_datetime, end_datetime) / 60) > 1") == 0
     assert scalar(conn, "SELECT MAX(start_datetime) FROM research_encounter") \
         <= latest["started_datetime"]
+
+
+def test_analyst_is_refused_on_the_clinical_database():
+    """Spec section 10: ehr_analyst reads ehr_research only (refused by MySQL)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    from pipeline.db import get_engine
+    try:
+        conn = get_engine("analyst").connect()
+    except Exception as exc:
+        pytest.skip(f"research database not reachable ({type(exc).__name__})")
+    with conn:
+        for sql in ["SELECT COUNT(*) FROM ehr.patient", "SELECT COUNT(*) FROM ehr.comment",
+                    "SELECT COUNT(*) FROM ehr.v_anonymizer_observation"]:
+            with pytest.raises(DBAPIError):
+                conn.execute(text(sql))
 
 
 def test_extract_row_counts_match_run(research):

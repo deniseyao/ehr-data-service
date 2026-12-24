@@ -248,15 +248,24 @@ def k_anonymity(qi_by_patient):
 
 
 def condition_measures(qi_by_patient, codes_by_patient):
-    """l-diversity, alpha and t-closeness of conditions, at patient level.
+    """l-diversity, alpha and t-closeness of conditions (course slides 96 to 102).
 
     codes_by_patient: {patient: set of condition codes} (a patient counts a
-    code once, however often it is recorded).
-    l: smallest number of distinct codes in a class (distinct l-diversity).
-    alpha: largest share of a class's patients that have one same code.
-    t: largest distance between a class's code distribution and the whole
-       population's, with equal distance between codes (half the sum of
-       absolute differences). Classes without any condition are left out of t.
+    code once, however often it is recorded). The course's models assume one
+    sensitive value per record; here a record is one patient-condition pair.
+    Returns a dict:
+    l_diversity: smallest number of distinct codes in a class (distinct l).
+    l_entropy: largest l such that every class has entropy H(EC) >= log(l),
+       that is the smallest exp(H(EC)), with H over the class's records.
+    alpha_records: largest share of one code among a class's records, the
+       course's (alpha, k) definition.
+    alpha_patients: largest share of a class's patients that have one same
+       code (stricter: the homogeneity question asked about patients).
+    t_closeness: largest distance between a class's code distribution and
+       the whole table's, with equal distance between codes (half the sum
+       of absolute differences).
+    A class without any condition counts as l = 0 and is left out of
+    alpha and t, which are undefined for it.
     """
     members = defaultdict(list)
     for patient, qi in qi_by_patient.items():
@@ -267,20 +276,28 @@ def condition_measures(qi_by_patient, codes_by_patient):
         overall.update(codes_by_patient.get(patient, ()))
     overall_total = sum(overall.values())
 
-    l_value, alpha, t_value = None, 0.0, 0.0
+    l_values, entropies = [], []
+    alpha_records, alpha_patients, t_value = 0.0, 0.0, 0.0
     for patients in members.values():
         in_class = Counter()
         for patient in patients:
             in_class.update(codes_by_patient.get(patient, ()))
-        distinct = len(in_class)
-        l_value = distinct if l_value is None else min(l_value, distinct)
-        if in_class:
-            alpha = max(alpha, max(in_class.values()) / len(patients))
-            class_total = sum(in_class.values())
-            distance = sum(abs(in_class[c] / class_total - overall[c] / overall_total)
-                           for c in overall) / 2
-            t_value = max(t_value, distance)
-    return l_value, alpha, t_value
+        l_values.append(len(in_class))
+        if not in_class:
+            entropies.append(None)
+            continue
+        class_total = sum(in_class.values())
+        shares = [n / class_total for n in in_class.values()]
+        entropies.append(-sum(s * math.log(s) for s in shares))
+        alpha_records = max(alpha_records, max(shares))
+        alpha_patients = max(alpha_patients, max(in_class.values()) / len(patients))
+        distance = sum(abs(in_class[c] / class_total - overall[c] / overall_total)
+                       for c in overall) / 2
+        t_value = max(t_value, distance)
+    l_entropy = 0.0 if None in entropies else math.exp(min(entropies))
+    return {"l_diversity": min(l_values), "l_entropy": l_entropy,
+            "alpha_records": alpha_records, "alpha_patients": alpha_patients,
+            "t_closeness": t_value}
 
 
 def missingness(tables):
@@ -533,7 +550,7 @@ def build_extract(source, extract_date, rng):
         raise PrivacyCheckFailed("Classes below k = 5: " + "; ".join(
             f"age band {b}, gender {g}, deceased {'yes' if d else 'no'}: {n} patients"
             for b, g, d, n in small))
-    l_value, alpha, t_value = condition_measures(qi, codes_by_patient)
+    conditions_measured = condition_measures(qi, codes_by_patient)
     cells = counts_month + counts_year
 
     tables = {
@@ -547,9 +564,11 @@ def build_extract(source, extract_date, rng):
     }
     measures = {
         "k_anonymity": k,
-        "l_diversity": l_value,
-        "alpha_max": round(alpha, 4),
-        "t_closeness": round(t_value, 4),
+        "l_diversity": conditions_measured["l_diversity"],
+        "l_entropy": round(conditions_measured["l_entropy"], 4),
+        "alpha_max": round(conditions_measured["alpha_patients"], 4),
+        "alpha_records": round(conditions_measured["alpha_records"], 4),
+        "t_closeness": round(conditions_measured["t_closeness"], 4),
         "suppressed_cell_share": (round(sum(c["suppressed"] for c in cells) / len(cells), 4)
                                   if cells else None),
         "withheld_codes": sum(len(codes) for codes in rare.values()),

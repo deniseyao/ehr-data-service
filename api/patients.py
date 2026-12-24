@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
-from api.access import Caller, check_own_record, get_caller, require_roles
+from api.access import RECORD_READERS, Caller, check_own_record, require_roles
 from pipeline.timeutil import now_utc
 from api.common import ERRORS, Limit, Offset
 from api.database import engine
@@ -163,7 +163,7 @@ def list_patients(
 )
 def get_patient(
     patient_id: str,
-    caller: Annotated[Caller, Depends(get_caller)],
+    caller: Annotated[Caller, Depends(require_roles(*RECORD_READERS))],
 ):
     check_own_record(caller, patient_id)  # before existence: patients cannot probe ids
 

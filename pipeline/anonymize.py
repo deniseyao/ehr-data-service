@@ -57,7 +57,8 @@ TABLE_ORDER = list(TABLE_COLUMNS)
 
 RUN_COLUMNS = ["run_by", "run_by_role", "started_datetime", "finished_datetime", "status",
                "failure_reason", "patients", "encounters", "observations", "components",
-               "conditions", "k_anonymity", "l_diversity", "alpha_max", "t_closeness",
+               "conditions", "k_anonymity", "l_diversity", "l_entropy", "alpha_max",
+               "alpha_records", "t_closeness",
                "suppressed_cell_share", "withheld_codes"]
 
 
