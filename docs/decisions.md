@@ -1210,3 +1210,23 @@ above. Fixes applied:
   the API test patient, the same row counts and measures as above);
   then 238 tests passed, including the 7 on the real extract.
 
+
+## Phase 2: pyCANON cross-check (24/12/2026)
+
+- pipeline/export_crosscheck.py exports extract 1 as ehr_analyst, without
+  pseudonyms, to data/ (git-ignored): 1,181 patients and 7,527 distinct
+  patient-condition pairs.
+- pyCANON 1.3.7, run on Python 3.10 in a separate environment (it cannot
+  install on Python 3.14 for Windows), on these files, with age band,
+  gender and deceased as quasi-identifiers and the condition code as
+  sensitive attribute:
+  - k-anonymity (patients): 5, the same as the script;
+  - l-diversity: 19, the same;
+  - t-closeness: 0.6792, the same to 4 decimals.
+- alpha differs by definition, not by error: pyCANON divides by the rows
+  of a class (patient-condition pairs, 0.2209), the script by its
+  patients (1.0). Recomputed per row from the same files, the script's
+  rule also gives 0.2209. The patient-level alpha is kept: a patient has
+  several conditions, and the attack question is what share of a class's
+  patients have a condition (round 11 of the analysis record).
+

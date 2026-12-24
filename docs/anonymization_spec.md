@@ -199,7 +199,9 @@ Quasi-identifiers: age band, gender, deceased.
 
 Computed in the project's own code from the course definitions, and
 cross-checked once with pyCANON in a separate environment (pyCANON
-cannot install on Python 3.14 for Windows).
+cannot install on Python 3.14 for Windows). Result on extract 1: k, l
+and t identical; alpha differs only by definition (pyCANON counts rows,
+the script counts patients). Export: `pipeline/export_crosscheck.py`.
 
 `extract_run` also records: who ran it, with which role, when, status,
 failure reason, and row counts per table.
