@@ -1096,3 +1096,38 @@ above. Fixes applied:
   comments, the registered test patient and runs 1 to 11, and needs
   the data to be reloaded. It will be tested if a reset is decided
   before submission; that run will be its test.
+
+## Phase 2: anonymization specification (24/12/2026)
+- No guided session took place: the method comes from the course
+  (slides pages 90 to 105, anonymization and missing data tutorials)
+  and CNIL guidance. Full rules: docs/anonymization_spec.md.
+- Designed over 12 rounds of analysis on the real data, kept in a
+  separate analysis record (requirements, measured facts, decisions,
+  reanalysis log, checklist).
+- Main decisions:
+  - Separate research database rebuilt by a script, read only by a new
+    data_analyst role through its own database user; the anonymizer
+    user cannot read names, addresses, phones or MRNs.
+  - Two parts: patient-level tables (random pseudonyms, dates shifted
+    backward by 0 to 52 whole weeks per patient, 10-year age bands at
+    last contact merged until 5 per class, rare codes withheld,
+    values rounded to 3 significant digits) and counts by real month
+    or year (counts below 5 suppressed, no totals).
+  - Suppressed: identifiers, comments, free text, the social-history
+    category. Kept: clinical values (true), sensitive diagnoses.
+  - Not applied: winsorization, perturbation of values, swapping,
+    microaggregation (truthfulness, anomaly detection); imputation.
+  - k >= 5 enforced on age band, gender and deceased (measured k = 5);
+    l-diversity, alpha and t-closeness reported. Measures computed in
+    the project's code, cross-checked once with pyCANON, which cannot
+    install on Python 3.14 for Windows.
+- Anonymization level: the analyst works on an anonymized extract, but
+  patient-level medical histories stay unique (1,170 of 1,180 patients
+  by visit months; 382 by demographics plus one diagnosis), so it is
+  legally pseudonymized data, protected accordingly. Claiming full
+  anonymity would be inaccurate.
+- Corrections made during the analysis, kept for the record: a
+  birth-decade proposal replaced by age bands at death; homogeneity
+  first measured per record (alpha 0.37) instead of per patient (0.98);
+  k-anonymity's coverage first overstated; one-decimal rounding and
+  age at the extract date rejected after measurement.
