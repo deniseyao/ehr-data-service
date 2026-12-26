@@ -1071,6 +1071,7 @@ above. Fixes applied:
   (run 9: completed, 1,180 files, no issue), filter, 404 and 422.
 
 ## Small fixes after the full review (23/12/2026)
+
 - ingest.py --limit: 0 was read as "no limit" and loaded every file,
   and negative numbers were accepted silently. Now 0 means no file,
   and a negative number is refused by argparse before any run is
@@ -1080,6 +1081,7 @@ above. Fixes applied:
   500, default 50); only the /docs wording is aligned.
 
 ## README and .env.example (23/12/2026)
+
 - README.md: what the project does, the permission table (including
   the monitoring endpoints), project structure, setup from scratch
   (environment, data, database, users, .env), running the pipeline,
@@ -1099,6 +1101,7 @@ above. Fixes applied:
   before submission; that run will be its test.
 
 ## Phase 2: anonymization specification (24/12/2026)
+
 - No guided session took place: the method comes from the course
   (slides pages 90 to 105, anonymization and missing data tutorials)
   and CNIL guidance. Full rules: docs/anonymization_spec.md.
@@ -1134,6 +1137,7 @@ above. Fixes applied:
   age at the extract date rejected after measurement.
 
 ## Phase 2: research database and users (24/12/2026)
+
 - pipeline/research_schema.sql: the view ehr.v_anonymizer_observation
   and the database ehr_research (extract history, missingness summary,
   five patient-level tables, two count tables). Phase 1 conventions on
@@ -1173,7 +1177,6 @@ above. Fixes applied:
   for the analyst); db.py: 5 users connect, 14 forbidden operations
   refused; 188 tests still pass.
 
-
 ## Phase 2: anonymization script (24/12/2026)
 
 - Two files, like transform.py and ingest.py: pipeline/anonymize_rules.py
@@ -1211,7 +1214,6 @@ above. Fixes applied:
   the API test patient, the same row counts and measures as above);
   then 238 tests passed, including the 7 on the real extract.
 
-
 ## Phase 2: pyCANON cross-check (24/12/2026)
 
 - pipeline/export_crosscheck.py exports extract 1 as ehr_analyst, without
@@ -1230,7 +1232,6 @@ above. Fixes applied:
   rule also gives 0.2209. The patient-level alpha is kept: a patient has
   several conditions, and the attack question is what share of a class's
   patients have a condition (round 11 of the analysis record).
-
 
 ## Fixes from the whole-project cross-check (24/12/2026)
 
@@ -1267,7 +1268,6 @@ Recorded in the project record (findings F1 to F15).
   alpha_records 0.2209 (k 5, l 19, alpha per patient 1.0, t 0.6792,
   85 withheld codes, unchanged).
 
-
 ## Phase 2: data analyst endpoints (24/12/2026)
 
 - Role data_analyst added. It reads only the anonymized extract, through
@@ -1302,7 +1302,6 @@ Recorded in the project record (findings F1 to F15).
 - Verified on the project machine: 281 tests passed (132 API, 23
   research, 51 anonymization, 75 transformation), on extract 2.
 
-
 ## README for Phase 2 and full reset (26/12/2026)
 
 - README: Phase 2 in the introduction, the data_analyst column and the
@@ -1318,3 +1317,21 @@ Recorded in the project record (findings F1 to F15).
   category only, since Phase 1 stores only the first. Checked: all
   259,929 observations have exactly one category.
 
+## Reset and final load (26/12/2026)
+
+- The full reset of the README was run for the first time, as planned
+  (A11 in the Phase 2 record): both databases and the four application
+  users dropped, setup steps 4 to 6 repeated. It worked as written. The
+  test records (comments, the patient registered while testing, runs 1
+  to 11, extracts 1 and 2) are gone; their results stay recorded above.
+- db.py: 5 users connect, 14 forbidden operations refused.
+- Run 1 (full load): 1,180 files, 1,180 patients, 46,868 encounters,
+  259,929 observations, 25,684 components, 8,766 conditions, no data
+  quality issue.
+- Extract 1 (final): 1,180 patients, 46,868 encounters, 259,401
+  observations, 25,684 components, 8,766 conditions; k 5, l 19, entropy
+  l 12.5583, alpha per patient 1.0, alpha per record 0.2209, t 0.6792,
+  suppressed cell share 0.7147, 85 withheld codes.
+- Tests: 280 passed, 1 skipped (it needs an existing comment, and the
+  reset removed them all). The tests found the full load as run 1, so
+  they survive a reset (F5).
