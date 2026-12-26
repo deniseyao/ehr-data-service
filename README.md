@@ -10,29 +10,37 @@ In a hospital, the clinical record is a legal document: clinical data can
 only be read or added to (new patients, append-only comments), never
 modified or deleted.
 
+Phase 2 adds a **data analyst**, who reads only an **anonymized extract**
+in a separate database, rebuilt by a script from the clinical data. The
+rules are in `docs/anonymization_spec.md`.
+
 ## Users and permissions
 
-| Endpoint                                                                 | clinician | patient  | data_manager |
-| ------------------------------------------------------------------------ | --------- | -------- | ------------ |
-| `GET /patients`                                                          | yes       | no       | yes          |
-| `GET /patients/{id}`                                                     | yes       | own only | yes          |
-| `GET /patients/{id}/encounters`                                          | yes       | own only | yes          |
-| `GET /patients/{id}/observations?code=`                                  | yes       | own only | yes          |
-| `GET /patients/{id}/conditions` (addition to the brief)                  | yes       | own only | yes          |
-| `GET /patients/{id}/comments`                                            | yes       | own only | yes          |
-| `POST /patients/{id}/comments`                                           | yes       | no       | no           |
-| `POST /patients`                                                         | no        | no       | yes          |
-| `GET /ingestion-runs` (monitoring, addition)                             | no        | no       | yes          |
-| `GET /ingestion-runs/{run_id}/issues?issue_type=` (monitoring, addition) | no        | no       | yes          |
+| Endpoint                                                                 | clinician | patient  | data_manager | data_analyst |
+| ------------------------------------------------------------------------ | --------- | -------- | ------------ | ------------ |
+| `GET /patients`                                                          | yes       | no       | yes          | no           |
+| `GET /patients/{id}`                                                     | yes       | own only | yes          | no           |
+| `GET /patients/{id}/encounters`                                          | yes       | own only | yes          | no           |
+| `GET /patients/{id}/observations?code=`                                  | yes       | own only | yes          | no           |
+| `GET /patients/{id}/conditions` (addition)                               | yes       | own only | yes          | no           |
+| `GET /patients/{id}/comments`                                            | yes       | own only | yes          | no           |
+| `POST /patients/{id}/comments`                                           | yes       | no       | no           | no           |
+| `POST /patients`                                                         | no        | no       | yes          | no           |
+| `GET /ingestion-runs` (monitoring, addition)                             | no        | no       | yes          | no           |
+| `GET /ingestion-runs/{run_id}/issues?issue_type=` (monitoring, addition) | no        | no       | yes          | no           |
+| `GET /research/...` (7 endpoints, anonymized extract, Phase 2)           | no        | no       | no           | yes          |
 
-The data analyst role (anonymized data) belongs to Phase 2.
+The research endpoints are `/research/extract` (the latest extract and
+its privacy measures), `/research/patients`, `/research/encounters`,
+`/research/observations`, `/research/conditions`,
+`/research/counts/encounters-by-month` and
+`/research/counts/diagnoses-by-year`.
 
 Authentication is out of scope: each request states its caller in two
 headers, `X-User-Id` (for patients, their own `patient_id`) and
 `X-User-Role`. Error codes are used consistently: 401 (identity missing
-or unknown role), 403 (not allowed), 404 (unknown patient or
-ingestion run), 422 (invalid
-request).
+or unknown role), 403 (not allowed), 404 (unknown patient,
+ingestion run or extract), 422 (invalid request).
 
 ## Project structure
 
@@ -49,6 +57,12 @@ Main files in `pipeline/`:
 - `schema.sql`, `users.sql`: tables, and the least-privilege database users
 - `ingest.py`: the ingestion pipeline; `transform.py`: FHIR to rows
 - `db.py`: connections, one database user per part of the project
+- `research_schema.sql`, `research_users.sql`: the research database and
+  its two users (Phase 2)
+- `anonymize.py`: builds the anonymized extract; `anonymize_rules.py`:
+  every anonymization rule and privacy measure
+- `export_crosscheck.py`: exports the extract for the one-time pyCANON
+  cross-check
 - `explore_resources.py`: the data exploration behind the design
 - `check_transform.py`: runs the transformations on every file, without
   the database, and prints counts to compare with the exploration
@@ -57,6 +71,7 @@ Design documents:
 
 - `docs/schema_draft.md`: data model, column by column
 - `docs/pipeline_spec.md`: every rule the pipeline follows
+- `docs/anonymization_spec.md`: every rule of the anonymized extract
 - `docs/decisions.md`: design decisions with their reasons, test results
   and known limitations
 
@@ -122,15 +137,37 @@ ALTER USER 'ehr_api'@'localhost' IDENTIFIED BY 'your_api_password';
 EXIT;
 ```
 
-### 6. Connection settings
+### 6. Research database and its users (as root)
+
+```
+mysql --default-character-set=utf8mb4 -u root -p < pipeline\research_schema.sql
+mysql --default-character-set=utf8mb4 -u root -p < pipeline\research_users.sql
+```
+
+The first creates the `ehr_research` database and the view through which
+the anonymizer reads observations; the second creates `ehr_anonymizer`
+and `ehr_analyst`, also with expired placeholder passwords:
+
+```
+mysql --default-character-set=utf8mb4 -u root -p
+```
+
+```sql
+ALTER USER 'ehr_anonymizer'@'localhost' IDENTIFIED BY 'your_anonymizer_password';
+ALTER USER 'ehr_analyst'@'localhost' IDENTIFIED BY 'your_analyst_password';
+EXIT;
+```
+
+### 7. Connection settings
 
 ```
 copy .env.example .env
 ```
 
-Open `.env` and replace the three placeholder passwords with the ones
-set in steps 3 and 5. Then check that every user connects, and that
-forbidden operations are refused:
+Open `.env` and replace the five placeholder passwords with the ones
+set in steps 3, 5 and 6. Then check that every user connects, and that
+forbidden operations are refused (5 users connect, 14 operations are
+refused):
 
 ```
 python pipeline\db.py
@@ -149,6 +186,19 @@ records are skipped, and changed ones are logged in `data_quality_issue`,
 never overwritten. `--limit N` processes only the first N files (for
 testing).
 
+### Build the anonymized extract
+
+```
+python pipeline\anonymize.py --run-by <your_name>
+```
+
+Run it after each data load. Each run replaces the whole extract, with
+new random pseudonyms and date shifts, in one transaction, and records
+itself in `ehr_research.extract_run`. If a privacy target is missed (for
+example k below 5), the run fails, names the classes that are too small,
+and the previous extract stays. Add `--show-errors` to see the full error
+on screen when a run fails.
+
 ### Start the API
 
 ```
@@ -165,6 +215,7 @@ Example (Windows command prompt):
 
 ```
 curl -H "X-User-Id: dr_martin" -H "X-User-Role: clinician" "http://127.0.0.1:8000/patients?limit=3"
+curl -H "X-User-Id: analyst_1" -H "X-User-Role: data_analyst" "http://127.0.0.1:8000/research/extract"
 ```
 
 ### Monitor data quality
@@ -188,33 +239,40 @@ optionally filtered with `?issue_type=`.
 pytest
 ```
 
-188 tests, about 2 seconds. The API tests need MySQL running, `.env`
-filled in and the full dataset loaded; the transformation tests need
-nothing. No test writes to the database.
+281 tests, about 10 seconds. The API and research tests need MySQL
+running, `.env` filled in, the full dataset loaded and an extract built;
+the transformation and anonymization rule tests need nothing. No test
+writes to the database.
 
 ## Reset
 
-**Warning: a reset deletes everything in the database**, including every
-comment, every registered patient, and the whole history of ingestion
-runs and data quality issues. It cannot be undone. Use it only to start
-from an empty database (for example, after development).
+**Warning: a reset deletes everything in both databases**, including
+every comment, every registered patient, the whole history of ingestion
+runs and data quality issues, and every extract. It cannot be undone.
+Use it only to start from empty databases (for example, after
+development).
 
 As root:
 
 ```sql
+DROP DATABASE ehr_research;
 DROP DATABASE ehr;
-DROP USER 'ehr_pipeline'@'localhost', 'ehr_api'@'localhost';
+DROP USER 'ehr_pipeline'@'localhost', 'ehr_api'@'localhost',
+          'ehr_anonymizer'@'localhost', 'ehr_analyst'@'localhost';
 CREATE DATABASE ehr CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+EXIT;
 ```
 
-Then repeat setup steps 4 and 5, and load the data again. The pipeline
-and API users are dropped too: their privileges point to tables that no
-longer exist, and `users.sql` creates them again. `ehr_admin` keeps its
-privileges on `ehr.*`, and `.env` needs no change if the same passwords
-are set again.
+Then repeat setup steps 4, 5 and 6 (set the same passwords again, and
+`.env` needs no change), load the data, and build the extract. The four
+application users are dropped because their privileges point to tables
+that no longer exist; the scripts create them again. `ehr_admin` keeps
+its privileges on `ehr.*`.
 
 ## Data
 
 Synthea synthetic patients (no real person behind the records), FHIR R4,
 September 2019 sample: 1,180 patients, 46,868 encounters, 259,929
-observations, 8,766 conditions.
+observations, 8,766 conditions. The anonymized extract keeps every
+patient, encounter and condition, and 259,401 observations (the 528
+social-history ones are left out), with k = 5.

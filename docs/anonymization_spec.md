@@ -266,6 +266,10 @@ failure reason, and row counts per table.
   between two runs.
 - Membership: appearing in the extract reveals treatment at this
   hospital.
+- The view leaves out social-history observations by their first
+  category only, because Phase 1 stores only the first one. A real feed
+  that lists social-history second would let such an observation through;
+  in this data every observation has a single category.
 - One age band per patient: children's growth measurements (7,192 for
   369 patients) cannot be read against age.
 - A run stopped from outside (computer switched off) can leave no

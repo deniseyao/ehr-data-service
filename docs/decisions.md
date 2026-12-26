@@ -1302,3 +1302,19 @@ Recorded in the project record (findings F1 to F15).
 - Verified on the project machine: 281 tests passed (132 API, 23
   research, 51 anonymization, 75 transformation), on extract 2.
 
+
+## README for Phase 2 and full reset (26/12/2026)
+
+- README: Phase 2 in the introduction, the data_analyst column and the
+  /research/ endpoints in the permissions table, setup step 6 (research
+  database, view and users), five passwords in .env, building the
+  extract, 281 tests.
+- Reset (F6): the earlier procedure left ehr_research, ehr_anonymizer and
+  ehr_analyst in place, so research_users.sql would have failed on the
+  existing users. The reset now drops both databases and all four
+  application users, then repeats setup steps 4 to 6. Still untested: it
+  will be run before submission, and that run will be its test.
+- Spec section 11 (F7): the view leaves out social-history by the first
+  category only, since Phase 1 stores only the first. Checked: all
+  259,929 observations have exactly one category.
+
