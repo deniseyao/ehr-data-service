@@ -14,7 +14,8 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
 
-ROLES = ("clinician", "patient", "data_manager")
+# data_analyst (Phase 2) reads the anonymized extract only (/research/)
+ROLES = ("clinician", "patient", "data_manager", "data_analyst")
 
 # Roles that may read one patient's record (the patient: own record only)
 RECORD_READERS = ("clinician", "patient", "data_manager")
@@ -33,7 +34,7 @@ def get_caller(
     x_user_id: Annotated[str | None, Header(
         description="Who is calling: a staff identifier, or the patient's own patient_id for the patient role")] = None,
     x_user_role: Annotated[str | None, Header(
-        description="Role of the caller: clinician, patient or data_manager")] = None,
+        description="Role of the caller: clinician, patient, data_manager or data_analyst")] = None,
 ) -> Caller:
     """Read the caller's identity from the request headers."""
     if not x_user_id or not x_user_id.strip() or not x_user_role:

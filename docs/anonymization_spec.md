@@ -210,13 +210,23 @@ failure reason, and row counts per table.
 
 ## 9. Analyst access (API)
 
-- Role `data_analyst`; endpoints under `/research/`, connecting as
-  `ehr_analyst`, paginated like the other list endpoints; no bulk export.
-- The latest extract's run record and measures; patients; encounters;
-  observations (filter by code); conditions (filter by code); the two
-  count tables.
-- 403 for the analyst on every other endpoint, and for every other role
-  on `/research/`.
+- Role `data_analyst`; endpoints under `/research/` (`api/research.py`),
+  connecting as `ehr_analyst`, paginated like the other list endpoints
+  (up to 500 rows); no bulk export.
+- `/research/extract`: the latest completed extract, its row counts,
+  measures and missingness summary; who ran it is not shown
+  (minimization). Failed runs are not shown.
+- `/research/patients`; `/research/encounters` (filter: patient
+  pseudonym); `/research/observations` (patient pseudonym, code, matching
+  component codes too, as in Phase 1); `/research/conditions` (patient
+  pseudonym, code); `/research/counts/encounters-by-month`;
+  `/research/counts/diagnoses-by-year`. On count pages, `total` is the
+  number of cells, not a sum of counts.
+- Two filters only: one patient's history (anomaly detection) and one
+  code. Other subsets are made in the analyst's dashboard tool.
+- 403 for the analyst on every other data endpoint, and for every other
+  role on `/research/`. `/health` and `/whoami` return no data and stay
+  open.
 
 ## 10. Verification (tests)
 
@@ -244,8 +254,10 @@ failure reason, and row counts per table.
 - Yearly diagnosis counts can narrow a patient's shift for conditions
   with few patients (bounded by the year and the 52-week shift).
 - Extreme numeric values can identify someone known to have them.
-- Homogeneity: some conditions are held by most of a class (e.g.
-  prediabetes in 93% of men aged 80 to 89); it is reported, not limited.
+- Homogeneity: some conditions are held by all or most of a class
+  (extract 1: normal pregnancy in 58 of 59 living women aged 30 to 39 and
+  in 5 of 5 deceased women aged 20 to 39); common conditions of the group,
+  guessable from age and gender alone. Reported (alpha), not limited.
 - Privacy models assume one sensitive value per record; patients have
   several conditions.
 - Small population: most diagnosis counts fall below 5 and are

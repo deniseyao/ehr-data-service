@@ -107,6 +107,7 @@ def write_extract(engine, result, run):
 
 
 def run_by_name(value):
+    """--run-by: 1 to 100 characters (the run_by column)."""
     value = value.strip()
     if not 1 <= len(value) <= 100:
         raise argparse.ArgumentTypeError("must be 1 to 100 characters")

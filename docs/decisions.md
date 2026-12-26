@@ -838,6 +838,7 @@ above. Fixes applied:
   with the data_analyst role gets 401 (unknown role). The analyst
   belongs to Phase 2 (anonymized data) and will be added then, with
   its own access rules.
+- Superseded on 24/12/2026: see "Phase 2: data analyst endpoints".
 
 ## API: patient registration (14/12/2026)
 
@@ -1265,4 +1266,39 @@ Recorded in the project record (findings F1 to F15).
   with the same row counts as extract 1 and l_entropy 12.5583,
   alpha_records 0.2209 (k 5, l 19, alpha per patient 1.0, t 0.6792,
   85 withheld codes, unchanged).
+
+
+## Phase 2: data analyst endpoints (24/12/2026)
+
+- Role data_analyst added. It reads only the anonymized extract, through
+  seven endpoints in api/research.py, connecting as ehr_analyst (SELECT
+  on ehr_research only): the code and MySQL both keep it away from
+  identified data. Every other role gets 403 on /research/; the analyst
+  gets 403 on the 10 existing data endpoints (role lists added the same
+  day, F1).
+- Data minimization in responses: /research/extract does not show who
+  ran the extract (a staff name) and shows no failed run.
+- Kept simple, to what the brief needs (decided with Denise): two
+  filters only, one patient's history by pseudonym (anomaly detection)
+  and a code (observations also match component codes, as in Phase 1).
+  Other subsets (by gender, year...) are made in the dashboard tool. A
+  first draft had 11 filters and an extract id on every page; dropped
+  as more than needed and harder to explain.
+- Limitation: if the extract is rebuilt while the analyst is paging,
+  pages can come from two extracts; /research/extract shows when the
+  latest one was built.
+- Count pages: total is the number of cells, stated in /docs, since no
+  totals of counts are published.
+- tests/test_research.py (23 tests): 401, 403 for every other role and
+  200 for the analyst on the 7 endpoints; no identifying field in any
+  response (patient, staff or pipeline columns, free text); the extract
+  summary, pagination, the two filters, withheld codes, no visible
+  count under 5 across all count pages, and 422s.
+- Also: the API tests find the full load by its content (completed,
+  1,180 files) instead of run 9, so they survive the planned reset (F5);
+  ingest.py checks --run-by like anonymize.py (same 5-line function, no
+  new file) (F12); spec section 11 homogeneity example
+  updated to extract 1's measured case (F10).
+- Verified on the project machine: 281 tests passed (132 API, 23
+  research, 51 anonymization, 75 transformation), on extract 2.
 

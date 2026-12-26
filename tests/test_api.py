@@ -27,7 +27,18 @@ OTHER = "adccf2c3-9dc4-4067-ba23-98982c4875da"
 UNKNOWN = "does-not-exist"
 AARON_OBSERVATION = "6c8ce179-a360-44c2-b561-70a6b3e94f46"
 AARON_ENCOUNTER = "c316e436-8a86-43ab-a1d1-e9805c2e383d"
-FULL_RUN = 9  # the run that loaded all 1,180 files (see docs/decisions.md)
+
+
+def find_full_run():
+    """The first completed run that read all 1,180 files. Found by content, not
+    by number, so the tests still pass after a reset (run ids start again)."""
+    with engine.connect() as conn:
+        return conn.execute(text(
+            "SELECT MIN(run_id) FROM ingestion_run "
+            "WHERE status = 'completed' AND files_read = 1180")).scalar()
+
+
+FULL_RUN = find_full_run()
 
 CLINICIAN = {"X-User-Id": "dr_test", "X-User-Role": "clinician"}
 DATA_MANAGER = {"X-User-Id": "dm_test", "X-User-Role": "data_manager"}
@@ -103,8 +114,7 @@ def test_docs_available():
     {"X-User-Role": "clinician"},
     {"X-User-Id": "   ", "X-User-Role": "clinician"},
     {"X-User-Id": "dr_test", "X-User-Role": "doctor"},
-    {"X-User-Id": "analyst", "X-User-Role": "data_analyst"},  # Phase 2, not yet accepted
-], ids=["no headers", "no role", "no id", "blank id", "unknown role", "data_analyst"])
+], ids=["no headers", "no role", "no id", "blank id", "unknown role"])
 def test_unknown_caller_gets_401(headers):
     assert client.get("/patients", headers=headers).status_code == 401
 
@@ -151,6 +161,26 @@ def test_a_new_role_is_allowed_nowhere_by_default(monkeypatch, method, url, body
     monkeypatch.setattr(access, "ROLES", access.ROLES + ("new_role",))
     response = client.request(method, url, json=body,
                               headers={"X-User-Id": "someone", "X-User-Role": "new_role"})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("GET", "/patients", None),
+    ("GET", f"/patients/{AARON}", None),
+    ("GET", f"/patients/{AARON}/encounters", None),
+    ("GET", f"/patients/{AARON}/observations", None),
+    ("GET", f"/patients/{AARON}/conditions", None),
+    ("GET", f"/patients/{AARON}/comments", None),
+    ("POST", "/patients", VALID_PATIENT),
+    ("POST", f"/patients/{AARON}/comments", {"content": "should be refused"}),
+    ("GET", "/ingestion-runs", None),
+    ("GET", f"/ingestion-runs/{FULL_RUN}/issues", None),
+], ids=["list patients", "summary", "encounters", "observations", "conditions",
+        "comments", "register patient", "add comment", "ingestion runs", "run issues"])
+def test_data_analyst_gets_403_on_identified_data(method, url, body):
+    """The data analyst never reaches the clinical database through the API."""
+    response = client.request(method, url, json=body,
+                              headers={"X-User-Id": "analyst_test", "X-User-Role": "data_analyst"})
     assert response.status_code == 403
 
 
@@ -406,7 +436,7 @@ def test_monitoring_permissions(url, headers, expected):
 def test_ingestion_runs_most_recent_first():
     body = client.get("/ingestion-runs?limit=500", headers=DATA_MANAGER).json()
     run_ids = [r["run_id"] for r in body["items"]]
-    assert body["total"] >= 10
+    assert body["total"] >= 1
     assert run_ids == sorted(run_ids, reverse=True)
     assert all(r["started_datetime"].endswith("Z") for r in body["items"])
 

@@ -227,6 +227,14 @@ def log_issues(engine, run_id, issues):
                        {"run_id": run_id, "detected_datetime": now_utc(), **issue})
 
 
+def run_by_name(value):
+    """--run-by: 1 to 100 characters (the run_by column)."""
+    value = value.strip()
+    if not 1 <= len(value) <= 100:
+        raise argparse.ArgumentTypeError("must be 1 to 100 characters")
+    return value
+
+
 def non_negative(value):
     """--limit must be a whole number, 0 or more."""
     number = int(value)
@@ -237,7 +245,8 @@ def non_negative(value):
 
 def main():
     parser = argparse.ArgumentParser(description="Load FHIR bundles into the EHR database.")
-    parser.add_argument("--run-by", required=True, help="Name of the data manager running the pipeline")
+    parser.add_argument("--run-by", type=run_by_name, required=True,
+                        help="Name of the data manager running the pipeline")
     parser.add_argument("--limit", type=non_negative, help="Only process the first N files (for testing)")
     args = parser.parse_args()
 
